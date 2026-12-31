@@ -5,7 +5,9 @@ namespace wikibot.blood
 // running SELECT queries and decoding SPARQL JSON results.
 
 /// Effect service for running SPARQL queries.
-/// Provide `Sparql.Live` in production, `Sparql.Fake` (or a test layer) in tests.
+/// Provide `Sparql.Live` in production. `Sparql.Fake` always fails with
+/// `no-fixture`; tests should define their own layer (as other tests do) or
+/// provide a fixture layer that returns canned SPARQL JSON.
 pub service Sparql default Sparql.Live {
     /// Runs `query` against the SPARQL endpoint and returns the JSON response body.
     fn query(query: str) -> str fails { WikiError };

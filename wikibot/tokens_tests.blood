@@ -77,13 +77,13 @@ layer Wiki.TokensFake: Wiki {
 }
 
 /// A fake `Wiki` layer that, like MediaWiki for an anonymous caller,
-/// returns the placeholder token `+\` for csrf.
+/// returns the placeholder token `+\` for csrf and login.
 layer Wiki.TokensAnonFake: Wiki {
     fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
         if action == "query" && has_param(params, "meta", "tokens") {
             return ApiResponse {
                 ok: true,
-                body: r#"{"query":{"tokens":{"csrftoken":"+\\"}}}"#,
+                body: r#"{"query":{"tokens":{"csrftoken":"+\\","logintoken":"+\\"}}}"#,
             }
         }
         fail WikiError.ApiError { code: "no-fixture", info: "anon tokens fake only answers meta=tokens" }
@@ -215,10 +215,35 @@ fn tokens_anon_edit_error_label() -> str needs { Wiki } {
     }
 }
 
+/// Error label for `login_token()` against the anonymous placeholder fake.
+fn tokens_anon_login_error_label() -> str needs { Wiki } {
+    try {
+        let _ = login_token() ?
+        "ok"
+    } catch {
+        WikiError.InvalidToken => "invalidtoken",
+        WikiError.ApiError { .. } => "apierror",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
 test "tokens: placeholder token from anonymous caller fails InvalidToken" {
     provide { Wiki.TokensAnonFake } {
         assert tokens_anon_error_label() == "invalidtoken"
         assert tokens_anon_edit_error_label() == "invalidtoken"
+    }
+}
+
+test "tokens: login_token rejects anonymous placeholder token" {
+    provide { Wiki.TokensAnonFake } {
+        assert tokens_anon_login_error_label() == "invalidtoken"
     }
 }
 

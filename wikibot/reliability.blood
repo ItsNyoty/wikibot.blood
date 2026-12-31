@@ -58,7 +58,7 @@ pub fn retry_after_seconds(value: str) -> Option<u64> {
 
 /// Returns true when replication lag is within the allowed maximum
 /// (MediaWiki maxlag semantics: the wiki errors only when lag exceeds maxlag).
-/// A negative lag is always ok.
+/// Ok iff `lag_seconds <= maxlag_seconds` (negative lag is ok for any non-negative maxlag).
 pub fn maxlag_ok(lag_seconds: i64, maxlag_seconds: i64) -> bool {
     lag_seconds <= maxlag_seconds
 }

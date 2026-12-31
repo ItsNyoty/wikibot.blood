@@ -60,7 +60,7 @@ pub fn page_content(title: str) -> PageContent needs { Wiki } fails { WikiError,
 }
 
 /// Fetches a fresh edit token (`query&meta=tokens&type=csrf`).
-/// MediaWiki only knows the token types `csrf`, `login`, `patrol`, ... â€”
+/// MediaWiki only knows the token types `csrf`, `login`, `patrol`, ... —
 /// `type=edit` is rejected and returns an empty `query.tokens`.
 pub fn edit_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
     let resp = Wiki.request("query", [
@@ -76,6 +76,8 @@ pub fn edit_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad 
 }
 
 /// Fetches a fresh login token (`query&meta=tokens&type=login`).
+/// Fails with `WikiError.InvalidToken` when the response has no login token or
+/// returns the anonymous placeholder token `+\`.
 pub fn login_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
     let resp = Wiki.request("query", [
         ("meta", "tokens"),
@@ -83,7 +85,7 @@ pub fn login_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad
     ]) ?
     let parsed: ApiTokens = decode_body<ApiTokens>(resp.body) ?
     let token = parsed.query.tokens.logintoken ?? ""
-    if token.is_empty() {
+    if token.is_empty() || token == "+\\" {
         fail WikiError.InvalidToken
     }
     EditToken { token }
@@ -113,7 +115,7 @@ pub enum LoginResult {
 /// Returns a `LoginResult` describing the outcome.
 ///
 /// After a successful `LoggedIn` result, subsequent API calls made through
-/// `Wiki.Live` will carry the session â€” but only if a cookie store is
+/// `Wiki.Live` will carry the session — but only if a cookie store is
 /// wired into the HTTP client (see `http.Client.Cookies`).
 pub fn login(method: LoginMethod) -> LoginResult needs { Wiki } fails { WikiError, std.json.Bad } {
     // Step 1: obtain a login token.
@@ -295,7 +297,7 @@ pub fn page_info(title: str) -> PageInfo needs { Wiki } fails { WikiError, std.j
 }
 
 /// Lists revisions of a page, newest first (`prop=revisions`).
-/// `limit` is clamped to 1..=500 (MediaWiki's default per-request cap for anonymous callers).
+/// `limit` is clamped to 1..=500 (MediaWiki's default per-request cap for callers without the `apihighlimits` right).
 pub fn page_revisions(title: str, limit: u64) -> Vec<Revision> needs { Wiki } fails { WikiError, std.json.Bad } {
     let capped: u64 = if limit < 1 { 1 } else if limit > 500 { 500 } else { limit }
     let resp = Wiki.request("query", [
@@ -387,8 +389,8 @@ pub fn api_error_of(body: str) -> Option<ApiErrorObject> {
 }
 
 /// Maps a MediaWiki API error to a typed `WikiError` when the code is known:
-/// `notloggedin` / `assertuserfailed` / `assertbotfailed` â†’ `NotLoggedIn`,
-/// `blocked` / `autoblocked` â†’ `UserBlocked`, `editconflict` â†’ `EditConflict`;
+/// `notloggedin` / `assertuserfailed` / `assertbotfailed` → `NotLoggedIn`,
+/// `blocked` / `autoblocked` → `UserBlocked`, `editconflict` → `EditConflict`;
 /// everything else stays `ApiError`.
 pub fn api_error_to_wiki_error(e: ApiErrorObject) -> WikiError {
     match e.code {

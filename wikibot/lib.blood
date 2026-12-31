@@ -23,7 +23,8 @@ pub enum WikiError {
     ApiError { code: str, info: str },
     /// The HTTP request failed.
     HttpError { status: u16, body: str },
-    /// The API response could not be decoded as JSON.
+    /// Declared as a decode-error variant but not currently produced by the
+    /// library; invalid JSON surfaces as `std.json.Bad` from `decode_body`.
     JsonError { message: str },
     /// The action requires being logged in.
     NotLoggedIn,

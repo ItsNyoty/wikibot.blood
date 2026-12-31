@@ -153,5 +153,6 @@ test "hashing: is_near_duplicate on simhash of near-identical text" {
     let a = simhash64("the quick brown fox jumps over the lazy dog")
     let b = simhash64("the quick brown fox jumps over the sleepy dog")
     assert is_near_duplicate(a, b, 16)
-    assert !is_near_duplicate(a, b, 0) || a == b
+    assert a != b
+    assert !is_near_duplicate(a, b, 0)
 }

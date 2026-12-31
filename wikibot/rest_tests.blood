@@ -99,6 +99,34 @@ layer Wiki.TestFake: Wiki {
     }
 }
 
+/// A fake `Wiki` layer whose siteinfo response uses `query.general` as
+/// `formatversion=2` returns for `meta=siteinfo&siprop=general`.
+layer Wiki.GeneralFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" && has_param(params, "meta", "siteinfo") {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"batchcomplete":true,"query":{"general":{"sitename":"Test Wiki","server":"https://test.wikipedia.org","wikiid":"testwiki","generator":"MediaWiki 1.48.0-wmf.9"}}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+}
+
+test "site_info decodes query.general" {
+    provide { Wiki.GeneralFake } {
+        let info = site_info() ?
+        assert info.sitename == "Test Wiki"
+        assert info.server == "https://test.wikipedia.org"
+        assert info.wikiid == "testwiki"
+        assert info.generator == "MediaWiki 1.48.0-wmf.9"
+    }
+}
+
 test "page_content reads wikitext" {
     provide { Wiki.TestFake } {
         let content = page_content("Main Page") ?
