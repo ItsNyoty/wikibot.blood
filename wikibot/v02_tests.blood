@@ -185,6 +185,10 @@ fn edit_error_code(title: str) -> str needs { Wiki } {
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
         std.json.Bad { .. } => "badjson",
     }
 }
@@ -204,6 +208,10 @@ fn content_error_code(title: str) -> str needs { Wiki } {
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
         std.json.Bad { .. } => "badjson",
     }
 }
@@ -223,6 +231,10 @@ fn revisions_error_code(title: str) -> str needs { Wiki } {
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
         std.json.Bad { .. } => "badjson",
     }
 }

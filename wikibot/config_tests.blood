@@ -1,0 +1,329 @@
+namespace wikibot.blood
+
+// Tests for config.blood: WikiConfig defaults, pair parsing, env parsing via
+// std.sys.Env.Fixed, OAuth 1.0a completeness, log levels, and JSON round-trip.
+
+/// Returns the OAuth 1.0a credentials in `cfg`, or an all-empty placeholder when absent.
+priv fn config_creds(cfg: WikiConfig) -> OAuth1Credentials {
+    match cfg.oauth1 {
+        .Some(c) => OAuth1Credentials {
+            consumer_key: c.consumer_key.clone(),
+            consumer_secret: c.consumer_secret.clone(),
+            access_token: c.access_token.clone(),
+            access_token_secret: c.access_token_secret.clone(),
+        },
+        .None => OAuth1Credentials {
+            consumer_key: "",
+            consumer_secret: "",
+            access_token: "",
+            access_token_secret: "",
+        },
+    }
+}
+
+/// The four OAuth 1.0a key/value pairs for one complete credential set.
+priv fn config_oauth_pairs() -> Vec<(str, str)> {
+    [
+        (ENV_OAUTH1_CONSUMER_KEY, "ck"),
+        (ENV_OAUTH1_CONSUMER_SECRET, "cs"),
+        (ENV_OAUTH1_ACCESS_TOKEN, "at"),
+        (ENV_OAUTH1_ACCESS_TOKEN_SECRET, "ats"),
+    ]
+}
+
+/// All thirteen recognized keys set to non-default values.
+priv fn config_full_pairs() -> Vec<(str, str)> {
+    [
+        (ENV_API_BASE, "https://example.org/w/api.php"),
+        (ENV_USER_AGENT, "test-bot/1.0 (contact@example.org)"),
+        (ENV_ACCESS_TOKEN, "bearer-token"),
+        (ENV_OAUTH1_CONSUMER_KEY, "ck"),
+        (ENV_OAUTH1_CONSUMER_SECRET, "cs"),
+        (ENV_OAUTH1_ACCESS_TOKEN, "at"),
+        (ENV_OAUTH1_ACCESS_TOKEN_SECRET, "ats"),
+        (ENV_MAX_RETRIES, "4"),
+        (ENV_RETRY_BASE_MS, "250"),
+        (ENV_RETRY_MAX_MS, "10000"),
+        (ENV_MAXLAG, "5"),
+        (ENV_MIN_INTERVAL_MS, "750"),
+        (ENV_LOG, "debug"),
+    ]
+}
+
+test "config: WikiConfig.new has documented defaults" {
+    let cfg = WikiConfig.new()
+    assert cfg.api_base == DEFAULT_API_BASE
+    assert cfg.user_agent == DEFAULT_USER_AGENT
+    assert cfg.access_token.is_none()
+    assert cfg.oauth1.is_none()
+    assert !cfg.oauth1_incomplete
+    assert cfg.max_retries == 2
+    assert cfg.retry_base_ms == 500
+    assert cfg.retry_max_ms == 30000
+    assert cfg.maxlag_seconds == 0
+    assert cfg.min_interval_ms == 0
+    assert cfg.log_level == "silent"
+}
+
+test "config: config_from_pairs with no pairs equals defaults" {
+    let empty: Vec<(str, str)> = Vec.new<(str, str)>()
+    let cfg = config_from_pairs(empty)
+    assert cfg == WikiConfig.new()
+}
+
+test "config: config_from_pairs applies every recognized key" {
+    let cfg = config_from_pairs(config_full_pairs())
+    assert cfg.api_base == "https://example.org/w/api.php"
+    assert cfg.user_agent == "test-bot/1.0 (contact@example.org)"
+    assert cfg.access_token == .Some("bearer-token")
+    assert cfg.oauth1.is_some()
+    assert !cfg.oauth1_incomplete
+    let creds = config_creds(cfg)
+    assert creds.consumer_key == "ck"
+    assert creds.consumer_secret == "cs"
+    assert creds.access_token == "at"
+    assert creds.access_token_secret == "ats"
+    assert cfg.max_retries == 4
+    assert cfg.retry_base_ms == 250
+    assert cfg.retry_max_ms == 10000
+    assert cfg.maxlag_seconds == 5
+    assert cfg.min_interval_ms == 750
+    assert cfg.log_level == "debug"
+}
+
+test "config: empty values in pairs count as unset" {
+    let keys: [str] = [
+        ENV_API_BASE, ENV_USER_AGENT, ENV_ACCESS_TOKEN,
+        ENV_OAUTH1_CONSUMER_KEY, ENV_OAUTH1_CONSUMER_SECRET,
+        ENV_OAUTH1_ACCESS_TOKEN, ENV_OAUTH1_ACCESS_TOKEN_SECRET,
+        ENV_MAX_RETRIES, ENV_RETRY_BASE_MS, ENV_RETRY_MAX_MS,
+        ENV_MAXLAG, ENV_MIN_INTERVAL_MS, ENV_LOG,
+    ]
+    let pairs: Vec<(str, str)> = Vec.new<(str, str)>()
+    for key in keys {
+        pairs.push((key.clone(), ""))
+    }
+    let cfg = config_from_pairs(pairs)
+    assert cfg == WikiConfig.new()
+}
+
+test "config: empty value does not erase an earlier non-empty value" {
+    let pairs: Vec<(str, str)> = [
+        (ENV_MAXLAG, "5"),
+        (ENV_MAXLAG, ""),
+        (ENV_LOG, "debug"),
+    ]
+    let cfg = config_from_pairs(pairs)
+    assert cfg.maxlag_seconds == 5
+    assert cfg.log_level == "debug"
+}
+
+test "config: last non-empty duplicate wins" {
+    let pairs: Vec<(str, str)> = [
+        (ENV_API_BASE, "https://first.example/w/api.php"),
+        (ENV_API_BASE, "https://second.example/w/api.php"),
+        (ENV_MAX_RETRIES, "1"),
+        (ENV_MAX_RETRIES, "9"),
+    ]
+    let cfg = config_from_pairs(pairs)
+    assert cfg.api_base == "https://second.example/w/api.php"
+    assert cfg.max_retries == 9
+}
+
+test "config: invalid numbers fall back to defaults" {
+    let pairs: Vec<(str, str)> = [
+        (ENV_MAX_RETRIES, "abc"),
+        (ENV_RETRY_BASE_MS, "-5"),
+        (ENV_RETRY_MAX_MS, "99999999999999999999999999"),
+        (ENV_MAXLAG, "5.5"),
+        (ENV_MIN_INTERVAL_MS, "   "),
+        (ENV_MAX_RETRIES, "not-a-number"),
+    ]
+    let cfg = config_from_pairs(pairs)
+    assert cfg.max_retries == 2
+    assert cfg.retry_base_ms == 500
+    assert cfg.retry_max_ms == 30000
+    assert cfg.maxlag_seconds == 0
+    assert cfg.min_interval_ms == 0
+}
+
+test "config: numeric values accept surrounding whitespace and zero" {
+    let pairs: Vec<(str, str)> = [
+        (ENV_MAX_RETRIES, " 0 "),
+        (ENV_RETRY_BASE_MS, "0"),
+        (ENV_MAXLAG, "\t12 "),
+    ]
+    let cfg = config_from_pairs(pairs)
+    assert cfg.max_retries == 0
+    assert cfg.retry_base_ms == 0
+    assert cfg.maxlag_seconds == 12
+}
+
+test "config: valid log levels are kept" {
+    let levels: [str] = ["silent", "error", "info", "debug"]
+    for level in levels {
+        let lv: str = level.clone()
+        let pairs: Vec<(str, str)> = [(ENV_LOG, lv.clone())]
+        let cfg = config_from_pairs(pairs)
+        assert cfg.log_level == lv
+    }
+}
+
+test "config: invalid log level becomes silent" {
+    let invalid: [str] = ["verbose", "warn", "DEBUG", "Info", "0", "  "]
+    for level in invalid {
+        let lv: str = level.clone()
+        let pairs: Vec<(str, str)> = [(ENV_LOG, lv)]
+        let cfg = config_from_pairs(pairs)
+        assert cfg.log_level == "silent"
+    }
+}
+
+test "config: log level whitespace is trimmed" {
+    let pairs: Vec<(str, str)> = [(ENV_LOG, " info ")]
+    let cfg = config_from_pairs(pairs)
+    assert cfg.log_level == "info"
+}
+
+test "config: no OAuth1 vars leaves oauth1 None and complete false" {
+    let pairs: Vec<(str, str)> = [
+        (ENV_ACCESS_TOKEN, "tok"),
+        (ENV_API_BASE, "https://example.org/w/api.php"),
+    ]
+    let cfg = config_from_pairs(pairs)
+    assert cfg.oauth1.is_none()
+    assert !cfg.oauth1_incomplete
+    assert cfg.access_token == .Some("tok")
+}
+
+test "config: all four OAuth1 vars give Some credentials and complete false" {
+    let cfg = config_from_pairs(config_oauth_pairs())
+    assert cfg.oauth1.is_some()
+    assert !cfg.oauth1_incomplete
+    let creds = config_creds(cfg)
+    assert creds.consumer_key == "ck"
+    assert creds.consumer_secret == "cs"
+    assert creds.access_token == "at"
+    assert creds.access_token_secret == "ats"
+}
+
+test "config: one OAuth1 var marks oauth1_incomplete" {
+    let pairs: Vec<(str, str)> = [(ENV_OAUTH1_CONSUMER_KEY, "ck")]
+    let cfg = config_from_pairs(pairs)
+    assert cfg.oauth1.is_none()
+    assert cfg.oauth1_incomplete
+}
+
+test "config: three OAuth1 vars marks oauth1_incomplete" {
+    let pairs: Vec<(str, str)> = [
+        (ENV_OAUTH1_CONSUMER_KEY, "ck"),
+        (ENV_OAUTH1_CONSUMER_SECRET, "cs"),
+        (ENV_OAUTH1_ACCESS_TOKEN, "at"),
+        (ENV_OAUTH1_ACCESS_TOKEN_SECRET, ""),
+    ]
+    let cfg = config_from_pairs(pairs)
+    assert cfg.oauth1.is_none()
+    assert cfg.oauth1_incomplete
+}
+
+test "config: empty OAuth1 values count as unset" {
+    let pairs: Vec<(str, str)> = [
+        (ENV_OAUTH1_CONSUMER_KEY, ""),
+        (ENV_OAUTH1_CONSUMER_SECRET, ""),
+        (ENV_OAUTH1_ACCESS_TOKEN, ""),
+        (ENV_OAUTH1_ACCESS_TOKEN_SECRET, ""),
+    ]
+    let cfg = config_from_pairs(pairs)
+    assert cfg.oauth1.is_none()
+    assert !cfg.oauth1_incomplete
+}
+
+/// A pure test Env with one complete OAuth1 set, no retries, and some settings.
+priv layer ConfigTestEnvOAuth: std.sys.Env {
+    fn var(name: str) -> Option<str> {
+        match name {
+            "WIKI_OAUTH1_CONSUMER_KEY" => .Some("env-ck"),
+            "WIKI_OAUTH1_CONSUMER_SECRET" => .Some("env-cs"),
+            "WIKI_OAUTH1_ACCESS_TOKEN" => .Some("env-at"),
+            "WIKI_OAUTH1_ACCESS_TOKEN_SECRET" => .Some("env-ats"),
+            "WIKI_MAX_RETRIES" => .Some("9"),
+            _ => .None,
+        }
+    }
+    fn var_bytes(_name: str) -> Option<std.bytes.Bytes> { .None }
+    fn vars_bytes() -> Vec<std.sys.EnvEntryBytes> { Vec.new() }
+    fn arg(_i: u64) -> Option<str> { .None }
+    fn arg_bytes(_i: u64) -> Option<std.bytes.Bytes> { .None }
+    fn hostname() -> str fails { std.sys.IoError } { "" }
+}
+
+/// A pure test Env exercising overrides, empty values, and partial OAuth1.
+priv layer ConfigTestEnvPartial: std.sys.Env {
+    fn var(name: str) -> Option<str> {
+        match name {
+            "WIKI_API_BASE" => .Some("https://test.example/w/api.php"),
+            "WIKI_USER_AGENT" => .Some(""),
+            "WIKI_ACCESS_TOKEN" => .Some("tok"),
+            "WIKI_MAX_RETRIES" => .Some("7"),
+            "WIKI_RETRY_BASE_MS" => .Some("100"),
+            "WIKI_RETRY_MAX_MS" => .Some("4000"),
+            "WIKI_MAXLAG" => .Some("3"),
+            "WIKI_MIN_INTERVAL_MS" => .Some("250"),
+            "WIKI_LOG" => .Some("info"),
+            "WIKI_OAUTH1_CONSUMER_KEY" => .Some("only-one"),
+            _ => .None,
+        }
+    }
+    fn var_bytes(_name: str) -> Option<std.bytes.Bytes> { .None }
+    fn vars_bytes() -> Vec<std.sys.EnvEntryBytes> { Vec.new() }
+    fn arg(_i: u64) -> Option<str> { .None }
+    fn arg_bytes(_i: u64) -> Option<std.bytes.Bytes> { .None }
+    fn hostname() -> str fails { std.sys.IoError } { "" }
+}
+
+test "config: config_from_env with empty environment equals defaults" {
+    provide { std.sys.Env.Empty } {
+        let cfg = config_from_env()
+        assert cfg == WikiConfig.new()
+    }
+}
+
+test "config: config_from_env reads variables and treats empty as unset" {
+    provide { ConfigTestEnvPartial } {
+        let cfg = config_from_env()
+        assert cfg.api_base == "https://test.example/w/api.php"
+        assert cfg.user_agent == DEFAULT_USER_AGENT
+        assert cfg.access_token == .Some("tok")
+        assert cfg.max_retries == 7
+        assert cfg.retry_base_ms == 100
+        assert cfg.retry_max_ms == 4000
+        assert cfg.maxlag_seconds == 3
+        assert cfg.min_interval_ms == 250
+        assert cfg.log_level == "info"
+        assert cfg.oauth1.is_none()
+        assert cfg.oauth1_incomplete
+    }
+}
+
+test "config: config_from_env reads complete OAuth1 credentials" {
+    provide { ConfigTestEnvOAuth } {
+        let cfg = config_from_env()
+        assert cfg.oauth1.is_some()
+        assert !cfg.oauth1_incomplete
+        let creds = config_creds(cfg)
+        assert creds.consumer_key == "env-ck"
+        assert creds.consumer_secret == "env-cs"
+        assert creds.access_token == "env-at"
+        assert creds.access_token_secret == "env-ats"
+        assert cfg.max_retries == 9
+    }
+}
+
+test "config: WikiConfig round-trips through JSON" {
+    let cfg = config_from_pairs(config_full_pairs())
+    let encoded = std.json.encode<WikiConfig>(cfg)
+    let decoded: WikiConfig = std.json.decode<WikiConfig>(encoded) ?
+    assert decoded == cfg
+    assert decoded.oauth1.is_some()
+    assert decoded.maxlag_seconds == 5
+}

@@ -147,6 +147,10 @@ fn auth_error_label() -> str needs { Wiki } {
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
         WikiError.EditConflict => "editconflict",
         WikiError.InvalidToken => "invalidtoken",
         std.json.Bad { .. } => "badjson",
@@ -166,6 +170,10 @@ fn auth_userinfo_error_code() -> str needs { Wiki } {
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
         WikiError.EditConflict => "editconflict",
         WikiError.InvalidToken => "invalidtoken",
         std.json.Bad { .. } => "badjson",
@@ -181,6 +189,10 @@ fn wiki_error_label(e: WikiError) -> str {
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
@@ -318,6 +330,59 @@ test "auth: api_error_to_wiki_error maps assertuserfailed to NotLoggedIn" {
 test "auth: api_error_to_wiki_error maps editconflict to EditConflict" {
     let e = api_error_to_wiki_error(ApiErrorObject { code: "editconflict", info: "Edit conflict" })
     assert wiki_error_label(e) == "editconflict"
+}
+
+test "auth: api_error_to_wiki_error maps spam, captcha, readonly and rate limits" {
+    assert wiki_error_label(api_error_to_wiki_error(ApiErrorObject { code: "spamblacklist", info: "Spam" })) == "spamblacklist"
+    assert wiki_error_label(api_error_to_wiki_error(ApiErrorObject { code: "captcha", info: "Captcha" })) == "captcha"
+    assert wiki_error_label(api_error_to_wiki_error(ApiErrorObject { code: "badcaptcha", info: "Bad captcha" })) == "captcha"
+    assert wiki_error_label(api_error_to_wiki_error(ApiErrorObject { code: "captcha-failed", info: "Captcha failed" })) == "captcha"
+    assert wiki_error_label(api_error_to_wiki_error(ApiErrorObject { code: "readonly", info: "Read only" })) == "readonly"
+    assert wiki_error_label(api_error_to_wiki_error(ApiErrorObject { code: "ratelimited", info: "Slow down" })) == "ratelimited"
+    assert wiki_error_label(api_error_to_wiki_error(ApiErrorObject { code: "maxlag", info: "Lag" })) == "ratelimited"
+}
+
+test "auth: new WikiError mappings preserve API info" {
+    match api_error_to_wiki_error(ApiErrorObject { code: "spamblacklist", info: "blocked URL" }) {
+        WikiError.SpamblacklistError { info } => assert info == "blocked URL",
+        other => fail WikiError.ApiError { code: "unexpected", info: wiki_error_label(other) },
+    }
+    match api_error_to_wiki_error(ApiErrorObject { code: "captcha", info: "answer needed" }) {
+        WikiError.CaptchaError { info } => assert info == "answer needed",
+        other => fail WikiError.ApiError { code: "unexpected", info: wiki_error_label(other) },
+    }
+    match api_error_to_wiki_error(ApiErrorObject { code: "readonly", info: "maintenance" }) {
+        WikiError.ReadOnly { info } => assert info == "maintenance",
+        other => fail WikiError.ApiError { code: "unexpected", info: wiki_error_label(other) },
+    }
+    match api_error_to_wiki_error(ApiErrorObject { code: "maxlag", info: "lag 10s" }) {
+        WikiError.RateLimited { info } => assert info == "lag 10s",
+        other => fail WikiError.ApiError { code: "unexpected", info: wiki_error_label(other) },
+    }
+}
+
+test "auth: decode_body maps a new API error code from errors[0]" {
+    let body = r#"{"errors":[{"code":"readonly","info":"The wiki is read-only"}]}"#
+    let result = try {
+        let _: ApiQuery = decode_body<ApiQuery>(body) ?
+        "ok"
+    } catch {
+        WikiError.ReadOnly { info } => info,
+        WikiError.InvalidTitle { .. } => "other",
+        WikiError.ApiError { .. } => "other",
+        WikiError.HttpError { .. } => "other",
+        WikiError.JsonError { .. } => "other",
+        WikiError.NotLoggedIn => "other",
+        WikiError.UserBlocked { .. } => "other",
+        WikiError.SpamblacklistError { .. } => "other",
+        WikiError.CaptchaError { .. } => "other",
+        WikiError.RateLimited { .. } => "other",
+        WikiError.EditConflict => "other",
+        WikiError.PageNotFound { .. } => "other",
+        WikiError.InvalidToken => "other",
+        std.json.Bad { .. } => "other",
+    }
+    assert result == "The wiki is read-only"
 }
 
 test "auth: api_error_to_wiki_error keeps unknown codes as ApiError" {

@@ -390,12 +390,18 @@ pub fn api_error_of(body: str) -> Option<ApiErrorObject> {
 
 /// Maps a MediaWiki API error to a typed `WikiError` when the code is known:
 /// `notloggedin` / `assertuserfailed` / `assertbotfailed` → `NotLoggedIn`,
-/// `blocked` / `autoblocked` → `UserBlocked`, `editconflict` → `EditConflict`;
+/// `blocked` / `autoblocked` → `UserBlocked`, `spamblacklist` → `SpamblacklistError`,
+/// `captcha` / `badcaptcha` / `captcha-failed` → `CaptchaError`, `readonly` → `ReadOnly`,
+/// `ratelimited` / `maxlag` → `RateLimited`, `editconflict` → `EditConflict`;
 /// everything else stays `ApiError`.
 pub fn api_error_to_wiki_error(e: ApiErrorObject) -> WikiError {
     match e.code {
         "notloggedin" | "assertuserfailed" | "assertbotfailed" => WikiError.NotLoggedIn,
         "blocked" | "autoblocked" => WikiError.UserBlocked { info: e.info.clone() },
+        "spamblacklist" => WikiError.SpamblacklistError { info: e.info.clone() },
+        "captcha" | "badcaptcha" | "captcha-failed" => WikiError.CaptchaError { info: e.info.clone() },
+        "readonly" => WikiError.ReadOnly { info: e.info.clone() },
+        "ratelimited" | "maxlag" => WikiError.RateLimited { info: e.info.clone() },
         "editconflict" => WikiError.EditConflict,
         _ => WikiError.ApiError { code: e.code.clone(), info: e.info.clone() },
     }

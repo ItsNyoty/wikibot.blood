@@ -106,6 +106,10 @@ fn tokens_error_code(e: WikiError) -> str {
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
     }
 }
 
@@ -192,6 +196,10 @@ fn tokens_anon_error_label() -> str needs { Wiki } {
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
         std.json.Bad { .. } => "badjson",
     }
 }
@@ -211,6 +219,10 @@ fn tokens_anon_edit_error_label() -> str needs { Wiki } {
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
         std.json.Bad { .. } => "badjson",
     }
 }
@@ -230,6 +242,10 @@ fn tokens_anon_login_error_label() -> str needs { Wiki } {
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
         std.json.Bad { .. } => "badjson",
     }
 }
@@ -262,6 +278,10 @@ test "tokens: unknown kind fails with InvalidToken" {
             WikiError.JsonError { .. } => "jsonerror",
             WikiError.NotLoggedIn => "notloggedin",
             WikiError.UserBlocked { .. } => "userblocked",
+            WikiError.SpamblacklistError { .. } => "spamblacklist",
+            WikiError.CaptchaError { .. } => "captcha",
+            WikiError.ReadOnly { .. } => "readonly",
+            WikiError.RateLimited { .. } => "ratelimited",
             std.json.Bad { .. } => "badjson",
         }
         assert result == "invalidtoken"

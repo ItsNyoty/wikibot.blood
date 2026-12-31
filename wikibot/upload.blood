@@ -1,0 +1,136 @@
+namespace wikibot.blood
+
+// Multipart upload service: binary `multipart/form-data` POSTs to the
+// MediaWiki API. `Wiki.request_post` only sends form-encoded bodies, so file
+// uploads (stash, chunk, direct upload) go through the `Upload` service.
+// Provide `Upload.Live` in production, `Upload.LiveAt` for explicit config, or
+// `Upload.Fake` / a test layer in tests.
+
+/// Effect service for multipart/form-data POSTs to a MediaWiki API.
+/// Provide `Upload.Live` in production, `Upload.Fake` in tests.
+pub service Upload default Upload.Live {
+    /// POSTs a multipart/form-data request to `${api_base}?action=<action>&format=json&formatversion=2`
+    /// with the given form fields plus one binary file part (name `file_field`, filename `filename`).
+    fn post_multipart(action: str, fields: Vec<(str, str)>, file_field: str, filename: str, data: Vec<u8>) -> ApiResponse fails { WikiError };
+}
+
+/// Fixed multipart boundary used for every request body.
+/// It is a long constant rather than a random nonce so bodies are deterministic
+/// and easy to test; a collision with uploaded bytes is extremely unlikely, and
+/// MediaWiki does not require a unique boundary per request.
+pub const MULTIPART_BOUNDARY: str = "wikibot-blood-boundary-7MA4YWxkTrZu0gW"
+
+/// Returns the `Content-Type` header value for multipart bodies.
+pub fn multipart_content_type() -> str {
+    "multipart/form-data; boundary=${MULTIPART_BOUNDARY}"
+}
+
+/// Escapes a form field name or filename for a `Content-Disposition` header:
+/// backslashes and double quotes are backslash-escaped and CR/LF are dropped
+/// so a filename cannot inject extra header lines.
+fn escape_disposition(value: str) -> str {
+    let escaped = value.replace("\\", "\\\\")
+    escaped = escaped.replace("\"", "\\\"")
+    escaped = escaped.replace("\r", "")
+    escaped = escaped.replace("\n", "")
+    escaped
+}
+
+/// Builds a `multipart/form-data` request body from `fields` followed by one
+/// binary file part (`file_field`, `filename`, raw `data` bytes).
+/// The body ends with the closing boundary and CRLF; see `MULTIPART_BOUNDARY`.
+pub fn multipart_body(fields: Vec<(str, str)>, file_field: str, filename: str, data: Vec<u8>) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= fields.len() { break }
+        let (k, v) = fields[i]
+        out.push_str("--${MULTIPART_BOUNDARY}\r\n")
+        out.push_str("Content-Disposition: form-data; name=\"${escape_disposition(k)}\"\r\n\r\n")
+        out.push_str(v)
+        out.push_str("\r\n")
+        continue(i + 1)
+    }
+    out.push_str("--${MULTIPART_BOUNDARY}\r\n")
+    out.push_str("Content-Disposition: form-data; name=\"${escape_disposition(file_field)}\"; filename=\"${escape_disposition(filename)}\"\r\n")
+    out.push_str("Content-Type: application/octet-stream\r\n\r\n")
+    out.push_bytes(data)
+    out.push_str("\r\n--${MULTIPART_BOUNDARY}--\r\n")
+    out
+}
+
+/// Normalizes a bearer token option: an empty token behaves like `None`.
+fn upload_normalize_bearer(bearer: Option<str>) -> Option<str> {
+    match bearer {
+        .Some(token) => if token.is_empty() { .None } else { .Some(token.clone()) },
+        .None => .None,
+    }
+}
+
+/// Reads environment variable `name`, treating an exported-but-empty value as unset.
+fn upload_env_non_empty(name: str) -> Option<str> needs { std.sys.Env } {
+    match std.sys.Env.var(name) {
+        .Some(value) => if value.is_empty() { .None } else { .Some(value) },
+        .None => .None,
+    }
+}
+
+/// Multipart POST helper for the live layers; all config is passed in (no
+/// environment reads here). Mirrors `service.blood`'s `live_request_post` error
+/// mapping: client errors become `HttpError { status: 0 }`, bad headers become
+/// `ApiError { code: "bad-header" }`, and non-2xx responses become `HttpError`.
+fn live_multipart(api_base: str, user_agent: str, bearer: Option<str>, action: str, fields: Vec<(str, str)>, file_field: str, filename: str, data: Vec<u8>) -> ApiResponse needs { http.Client } fails { WikiError } {
+    let url = api_url(api_base, action, [])
+    let body = multipart_body(fields, file_field, filename, data)
+    let auth = upload_normalize_bearer(bearer)
+    let request = try {
+        let r = http.ClientRequest.post(url)
+            .with_header("Content-Type", multipart_content_type()) ?
+            .with_header("User-Agent", user_agent) ?
+        match auth {
+            .Some(token) => r.with_bearer(token) ?,
+            .None => r,
+        }
+    } catch { _ => fail WikiError.ApiError { code: "bad-header", info: "invalid request header" } }
+    let req = request.with_bytes_body(body)
+    let resp = try {
+        http.Client.execute(req) ?
+    } catch { e => fail WikiError.HttpError { status: 0, body: http.ClientError.describe(e) } }
+    let resp_body = try {
+        resp.text() ?
+    } catch { e => fail WikiError.HttpError { status: resp.status, body: http.ClientError.describe(e) } }
+    if !resp.is_ok() {
+        fail WikiError.HttpError { status: resp.status, body: resp_body }
+    }
+    ApiResponse { ok: true, body: resp_body }
+}
+
+/// Live layer: hits a real MediaWiki API over HTTP with multipart/form-data.
+/// Reads `WIKI_API_BASE`, `WIKI_USER_AGENT` and `WIKI_ACCESS_TOKEN` (OAuth 2.0
+/// Bearer), treating empty values as unset, exactly like `Wiki.Live`.
+/// Provide `http.Client.Live` (and a TLS backend such as `tls.awslc`) when you use this layer.
+pub layer Upload.Live: Upload needs { http.Client, std.sys.Env } fails { WikiError } {
+    fn post_multipart(action: str, fields: Vec<(str, str)>, file_field: str, filename: str, data: Vec<u8>) -> ApiResponse fails { WikiError } {
+        let base = upload_env_non_empty("WIKI_API_BASE") ?? DEFAULT_API_BASE
+        let user_agent = upload_env_non_empty("WIKI_USER_AGENT") ?? DEFAULT_USER_AGENT
+        let token = upload_env_non_empty("WIKI_ACCESS_TOKEN")
+        live_multipart(base, user_agent, token, action, fields, file_field, filename, data) ?
+    }
+}
+
+/// Live layer configured at provide time instead of from environment variables.
+/// `bearer` is an optional OAuth 2.0 access token (sent as `Authorization: Bearer`);
+/// an empty token (`Some("")`) is treated like `None` and no Authorization header is sent.
+pub layer Upload.LiveAt(move api_base: str, move user_agent: str, move bearer: Option<str>): Upload needs { http.Client } fails { WikiError } {
+    fn post_multipart(action: str, fields: Vec<(str, str)>, file_field: str, filename: str, data: Vec<u8>) -> ApiResponse fails { WikiError } {
+        live_multipart(api_base, user_agent, upload_normalize_bearer(bearer), action, fields, file_field, filename, data) ?
+    }
+}
+
+/// Fake layer: fails with `ApiError { code: "no-fixture" }`; tests define their
+/// own layer (for example `Upload.FilesTestFake` in `files_tests.blood`).
+pub layer Upload.Fake: Upload {
+    fn post_multipart(action: str, fields: Vec<(str, str)>, file_field: str, filename: str, data: Vec<u8>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "no multipart fixture for $action" }
+    }
+}

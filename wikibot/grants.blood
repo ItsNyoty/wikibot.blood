@@ -1,0 +1,404 @@
+namespace wikibot.blood
+
+// OAuth grant (scope) catalogue: the 37 grants a MediaWiki OAuth consumer can
+// request, grouped into six categories, with conservative descriptions and the
+// nearest wikibot.blood helpers. Pure data: no Wiki service, no effects.
+
+/// One OAuth grant a tool can request when registering an OAuth 1.0a or OAuth 2.0
+/// consumer. `id` is a stable slug derived from `name`, not an official internal
+/// MediaWiki grant ID.
+@derive(std.Json, std.Eq)
+pub struct OAuthGrant {
+    pub id: str,
+    pub category: str,
+    pub name: str,
+    pub risk: str,
+    pub description: str,
+    pub functions: Vec<str>,
+}
+
+/// Creates an empty `OAuthGrant` placeholder.
+pub fn OAuthGrant.new() -> OAuthGrant {
+    OAuthGrant {
+        id: "",
+        category: "",
+        name: "",
+        risk: "",
+        description: "",
+        functions: [],
+    }
+}
+
+/// Returns the six grant categories in documentation order.
+pub fn oauth_grant_categories() -> Vec<str> {
+    let out: Vec<str> = [
+        "Read & basic",
+        "Editing",
+        "Files",
+        "Patrol & moderation",
+        "Account & misc",
+        "Global & advanced",
+    ]
+    out
+}
+
+/// Returns all 37 OAuth grants in ROADMAP order, grouped by category.
+pub fn oauth_grants() -> Vec<OAuthGrant> {
+    let out: Vec<OAuthGrant> = Vec.new<OAuthGrant>()
+
+    // ----- Read & basic (5) -----
+    out.push(OAuthGrant {
+        id: "basic-rights",
+        category: "Read & basic",
+        name: "Basic rights",
+        risk: "",
+        description: "Baseline grant for authenticated read requests and identifying the authorized user. It does not allow editing; write helpers need an additional editing, files, or moderation grant, and the account's on-wiki rights and blocks still apply.",
+        functions: ["user_info", "site_info", "page_content", "page_info", "page_revisions", "search", "allpages", "recent_changes", "log_events", "user_contribs", "file_info", "file_history"],
+    })
+    out.push(OAuthGrant {
+        id: "high-volume-bot-access",
+        category: "Read & basic",
+        name: "High-volume (bot) access",
+        risk: "",
+        description: "Requests high-volume (bot) API access so automated jobs can make many requests or edits; availability and exact rate limits depend on the wiki and account, and bot accounts may be required. It enables no action by itself and has no dedicated helper, so use your normal helpers with the token.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "view-your-watchlist",
+        category: "Read & basic",
+        name: "View your watchlist",
+        risk: "",
+        description: "Read the current user's watchlist (list=watchlist). Adding or removing watched pages needs the separate Edit your watchlist grant.",
+        functions: ["watchlist"],
+    })
+    out.push(OAuthGrant {
+        id: "read-my-notifications",
+        category: "Read & basic",
+        name: "Read my notifications",
+        risk: "",
+        description: "Read the current user's notifications. The library has no dedicated notifications helper, so use Wiki.request with your OAuth token; this grant does not change account settings.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "access-private-information",
+        category: "Read & basic",
+        name: "Access private information",
+        risk: "",
+        description: "Access private information about your own account, such as an email address or other non-public user data exposed through userinfo. There is no dedicated helper beyond basic user_info, so use Wiki.request with your OAuth token and treat the data as sensitive.",
+        functions: [],
+    })
+
+    // ----- Editing (8) -----
+    out.push(OAuthGrant {
+        id: "edit-existing-pages",
+        category: "Editing",
+        name: "Edit existing pages",
+        risk: "",
+        description: "Edit pages that already exist; creating new pages or moving pages needs Create, edit, and move pages. Edits remain subject to the account's user rights, page protection, and blocks on the wiki.",
+        functions: ["edit_page", "edit_page_with"],
+    })
+    out.push(OAuthGrant {
+        id: "edit-protected-pages",
+        category: "Editing",
+        name: "Edit protected pages",
+        risk: "vandalism",
+        description: "Edit pages that are protected against editing where MediaWiki's protection settings allow the account to do so. Risk rating: vandalism - misuse can alter high-visibility pages, and the grant does not replace the required on-wiki user rights.",
+        functions: ["edit_page", "edit_page_with"],
+    })
+    out.push(OAuthGrant {
+        id: "create-edit-and-move-pages",
+        category: "Editing",
+        name: "Create, edit, and move pages",
+        risk: "",
+        description: "Create new pages, edit existing pages, and move or rename pages. Moves still respect the account's user rights and move protection, and some wikis restrict page creation.",
+        functions: ["create_page", "create_page_with", "edit_page", "edit_page_with", "move_page", "rename"],
+    })
+    out.push(OAuthGrant {
+        id: "edit-your-user-css-json-javascript",
+        category: "Editing",
+        name: "Edit your user CSS/JSON/JavaScript",
+        risk: "security",
+        description: "Edit your own user CSS, JSON, and JavaScript pages such as your common.js. Risk rating: security - custom JavaScript runs in your browser and can act on your behalf, so only edit pages you trust.",
+        functions: ["edit_page", "edit_page_with"],
+    })
+    out.push(OAuthGrant {
+        id: "edit-your-user-preferences-and-json-configuration",
+        category: "Editing",
+        name: "Edit your user preferences and JSON configuration",
+        risk: "security",
+        description: "Change your own account preferences and user JSON configuration. Risk rating: security - altered preferences or configuration can affect your account; there is no dedicated preferences helper, so use Wiki.request_post with your OAuth token (edit_page may be used for user JSON pages).",
+        functions: ["edit_page"],
+    })
+    out.push(OAuthGrant {
+        id: "edit-the-mediawiki-namespace-and-sitewide-user-json",
+        category: "Editing",
+        name: "Edit the MediaWiki namespace and sitewide/user JSON",
+        risk: "vandalism",
+        description: "Edit pages in the MediaWiki namespace and sitewide or user JSON configuration pages. Risk rating: vandalism - these pages can change the interface or configuration for many users, and the grant alone does not confer the on-wiki rights usually required (such as sysop or interface administrator).",
+        functions: ["edit_page", "edit_page_with"],
+    })
+    out.push(OAuthGrant {
+        id: "edit-sitewide-and-user-css-js",
+        category: "Editing",
+        name: "Edit sitewide and user CSS/JS",
+        risk: "security",
+        description: "Edit sitewide CSS/JS and CSS/JS pages belonging to other users. Risk rating: security - script changes can affect other users and are typically restricted to accounts with interface-administration rights on the wiki; holding the grant alone is not enough.",
+        functions: ["edit_page", "edit_page_with"],
+    })
+    out.push(OAuthGrant {
+        id: "edit-your-watchlist",
+        category: "Editing",
+        name: "Edit your watchlist",
+        risk: "",
+        description: "Add pages to or remove pages from your own watchlist using watch and unwatch actions with a watch token. Listing watched pages is covered by the separate View your watchlist grant.",
+        functions: ["watch_page", "unwatch_page"],
+    })
+
+    // ----- Files (2) -----
+    out.push(OAuthGrant {
+        id: "upload-new-files",
+        category: "Files",
+        name: "Upload new files",
+        risk: "",
+        description: "Upload new files to the wiki, from a URL or local bytes (including chunked and stashed uploads). Replacing or overwriting existing files and moving files needs Upload, replace, and move files, and uploads still follow the wiki's file-extension, license, and upload rules.",
+        functions: ["upload_from_url", "upload_file", "upload_file_chunked", "stash_upload", "upload_chunk", "commit_stashed_upload"],
+    })
+    out.push(OAuthGrant {
+        id: "upload-replace-and-move-files",
+        category: "Files",
+        name: "Upload, replace, and move files",
+        risk: "",
+        description: "Overwrite or replace existing files, rotate files where the wiki enables that action, and move or rename file pages. Replacing files is destructive and still governed by the wiki's upload and file-move rights.",
+        functions: ["overwrite_file", "upload_file", "upload_file_chunked", "rotate_file", "move_page", "rename"],
+    })
+
+    // ----- Patrol & moderation (10) -----
+    out.push(OAuthGrant {
+        id: "patrol-changes-to-pages",
+        category: "Patrol & moderation",
+        name: "Patrol changes to pages",
+        risk: "",
+        description: "Mark revisions as patrolled using a patrol token. The grant alone does not give the on-wiki patrol right, and patrolling is only meaningful on wikis that use patrolled edits.",
+        functions: ["patrol_page", "patrol_token"],
+    })
+    out.push(OAuthGrant {
+        id: "rollback-changes-to-pages",
+        category: "Patrol & moderation",
+        name: "Rollback changes to pages",
+        risk: "",
+        description: "Roll back the most recent edits by a user on a page. There is no dedicated rollback action helper: fetch a rollback token with rollback_token and POST action=rollback through Wiki.request_post; the on-wiki rollback right is still required.",
+        functions: ["rollback_token"],
+    })
+    out.push(OAuthGrant {
+        id: "block-and-unblock-users",
+        category: "Patrol & moderation",
+        name: "Block and unblock users",
+        risk: "vandalism",
+        description: "Block users, including anonymous-only blocks, and remove blocks. Risk rating: vandalism - blocks restrict other people's ability to edit; the grant does not replace the on-wiki block right (usually sysop), and blocks are logged and reviewable.",
+        functions: ["block_user", "unblock_user"],
+    })
+    out.push(OAuthGrant {
+        id: "view-deleted-files-and-pages",
+        category: "Patrol & moderation",
+        name: "View deleted files and pages",
+        risk: "vandalism",
+        description: "View deleted page revisions, deleted file descriptions, and revision-deleted content through the API. Risk rating: vandalism - it exposes content removed from public view; there is no dedicated helper, so use Wiki.request with your OAuth token, and on-wiki rights such as deletedhistory or deletedtext are still needed.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "view-restricted-log-entries",
+        category: "Patrol & moderation",
+        name: "View restricted log entries",
+        risk: "security",
+        description: "View log entries normally hidden from public view, such as suppression-related log entries. Risk rating: security - restricted logs may contain sensitive or personal information; there is no dedicated helper, so use Wiki.request with your OAuth token, and the on-wiki suppressionlog right is still required.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "delete-pages-revisions-and-log-entries",
+        category: "Patrol & moderation",
+        name: "Delete pages, revisions, and log entries",
+        risk: "vandalism",
+        description: "Delete or undelete pages and delete selected revisions or log entries. Risk rating: vandalism - deleted content and history can be lost or exposed; delete_page and undelete_page cover whole pages, while revision and log deletion have no dedicated helper and need Wiki.request_post (action=revisiondelete) plus the appropriate on-wiki rights.",
+        functions: ["delete_page", "undelete_page", "delete_token"],
+    })
+    out.push(OAuthGrant {
+        id: "hide-users-and-suppress-revisions",
+        category: "Patrol & moderation",
+        name: "Hide users and suppress revisions",
+        risk: "security",
+        description: "Hide usernames, for example in block logs, and suppress revisions or log entries so only users with suppression rights can see them. Risk rating: security - this is a high-impact oversight action; there is no dedicated helper, so use Wiki.request_post with your OAuth token, and on-wiki suppression rights are still required.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "protect-and-unprotect-pages",
+        category: "Patrol & moderation",
+        name: "Protect and unprotect pages",
+        risk: "vandalism",
+        description: "Change page protection settings and remove protections. Risk rating: vandalism - incorrect protections can leave pages open to edits or lock out legitimate editors; the on-wiki protect right is still required.",
+        functions: ["protect_page", "unprotect_page"],
+    })
+    out.push(OAuthGrant {
+        id: "merge-page-histories",
+        category: "Patrol & moderation",
+        name: "Merge page histories",
+        risk: "vandalism",
+        description: "Merge the revision history of one page into another. Risk rating: vandalism - history merges are difficult to reverse and can lose or misattribute page history; there is no dedicated helper, so use Wiki.request_post (action=mergehistory) with your OAuth token, and the on-wiki mergehistory right is still required.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "import-revisions",
+        category: "Patrol & moderation",
+        name: "Import revisions",
+        risk: "security",
+        description: "Import revisions from another wiki or from an uploaded XML file. Risk rating: security - imported revisions can introduce untrusted content and history; import_token exists but there is no import action helper, so POST action=import through Wiki.request_post, and the on-wiki import or importupload right is still required.",
+        functions: ["import_token"],
+    })
+
+    // ----- Account & misc (6) -----
+    out.push(OAuthGrant {
+        id: "send-email-to-other-users",
+        category: "Account & misc",
+        name: "Send email to other users",
+        risk: "security",
+        description: "Send email to other wiki users through the wiki's email feature. Risk rating: security - messages come from your account and can be abused for spam or phishing; there is no dedicated helper, so use Wiki.request_post (action=emailuser) with your OAuth token, and the wiki must have email enabled.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "create-accounts",
+        category: "Account & misc",
+        name: "Create accounts",
+        risk: "security",
+        description: "Create new user accounts through the wiki's account-creation flow. Risk rating: security - the grant can be used to create accounts and may be restricted to trusted accounts; there is no dedicated helper (login_2fa only logs in the current account), so use Wiki.request_post with your OAuth token and the on-wiki createaccount right.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "manage-your-login-sessions",
+        category: "Account & misc",
+        name: "Manage your login sessions",
+        risk: "",
+        description: "View and revoke your own login sessions. There is no dedicated helper, so use Wiki.request or Wiki.request_post with your OAuth token where the wiki exposes session management; it does not affect other users' sessions.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "create-short-urls",
+        category: "Account & misc",
+        name: "Create short URLs",
+        risk: "",
+        description: "Create short URLs for wiki pages or links using the wiki's URL-shortening service. There is no dedicated helper, so use Wiki.request or Wiki.request_post with your OAuth token; the shortener extension must be available on the wiki.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "manage-your-oauth-clients",
+        category: "Account & misc",
+        name: "Manage your OAuth clients",
+        risk: "internal",
+        description: "Manage OAuth consumers or clients that you own, such as viewing or changing their settings. Risk rating: internal - this is an administrative grant for OAuth tool owners; there is no dedicated helper, so use Wiki.request or Wiki.request_post with your OAuth token.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "access-two-factor-authentication-oath-information-for-self-and-others",
+        category: "Account & misc",
+        name: "Access two-factor authentication (OATH) information for self and others",
+        risk: "internal",
+        description: "Access two-factor authentication (OATH) information for your own account and, for accounts with the needed rights, for other users. Risk rating: internal - this is sensitive account-security data; login_2fa only submits an OATH code during login and does not expose OATH information, so use Wiki.request or Wiki.request_post with your OAuth token.",
+        functions: [],
+    })
+
+    // ----- Global & advanced (6) -----
+    out.push(OAuthGrant {
+        id: "globally-block-or-unblock-a-user",
+        category: "Global & advanced",
+        name: "Globally block or unblock a user",
+        risk: "vandalism",
+        description: "Globally block or unblock a user across wikis, for example through CentralAuth global blocking. Risk rating: vandalism - a global block affects every wiki; there is no dedicated helper, so use Wiki.request_post with your OAuth token, and global on-wiki rights such as steward or global sysop are still required.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "manage-global-account-status",
+        category: "Global & advanced",
+        name: "Manage global account status",
+        risk: "security",
+        description: "Change the global status of an account, such as locking or hiding a global account through CentralAuth. Risk rating: security - these actions affect the account across all wikis and are restricted to highly trusted users; there is no dedicated helper, so use Wiki.request_post with your OAuth token.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "forcibly-create-a-local-account-for-a-global-account",
+        category: "Global & advanced",
+        name: "Forcibly create a local account for a global account",
+        risk: "vandalism",
+        description: "Forcibly create a local account on this wiki for an existing global account through CentralAuth. Risk rating: vandalism - it can create accounts or attach local accounts unexpectedly; there is no dedicated helper, so use Wiki.request_post with your OAuth token, and on-wiki rights are still required.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "access-protected-variables-in-abuse-filters",
+        category: "Global & advanced",
+        name: "Access protected variables in Abuse Filters",
+        risk: "",
+        description: "Access protected variables in AbuseFilter expressions, for example when viewing or testing filters that use them. There is no dedicated helper, so use Wiki.request or Wiki.request_post with your OAuth token; on-wiki AbuseFilter rights are still required and protected variables may contain private data.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "access-checkuser-data",
+        category: "Global & advanced",
+        name: "Access checkuser data",
+        risk: "security",
+        description: "Access CheckUser data such as IP addresses and user-agent information for accounts under investigation. Risk rating: security - this is highly sensitive personal data with strict access policies; there is no dedicated helper, so use Wiki.request or Wiki.request_post with your OAuth token, and the on-wiki checkuser right is still required.",
+        functions: [],
+    })
+    out.push(OAuthGrant {
+        id: "access-checkuser-data-for-temporary-accounts",
+        category: "Global & advanced",
+        name: "Access checkuser data for temporary accounts",
+        risk: "",
+        description: "Access CheckUser data for temporary accounts, such as IP information associated with temporary accounts. There is no dedicated helper, so use Wiki.request or Wiki.request_post with your OAuth token; the on-wiki checkuser or temporary-account access rights are still required and the data is sensitive.",
+        functions: [],
+    })
+
+    out
+}
+
+/// Returns all grants in `category`, preserving ROADMAP order. An unknown or
+/// empty category returns an empty Vec.
+pub fn oauth_grants_in(category: str) -> Vec<OAuthGrant> {
+    let out: Vec<OAuthGrant> = Vec.new<OAuthGrant>()
+    for g in oauth_grants() {
+        if g.category == category {
+            out.push(g.clone())
+        }
+    }
+    out
+}
+
+/// Looks up a grant by its exact display name, returning `None` when unknown.
+pub fn oauth_grant(name: str) -> Option<OAuthGrant> {
+    for g in oauth_grants() {
+        if g.name == name {
+            return .Some(g.clone())
+        }
+    }
+    .None
+}
+
+/// Looks up a grant by its slug `id`, returning `None` when unknown.
+pub fn oauth_grant_by_id(id: str) -> Option<OAuthGrant> {
+    for g in oauth_grants() {
+        if g.id == id {
+            return .Some(g.clone())
+        }
+    }
+    .None
+}
+
+/// Returns the risk rating for a known grant name: `Some("")` when the grant has
+/// no risk rating, or `None` when the name is unknown.
+pub fn oauth_grant_risk(name: str) -> Option<str> {
+    match oauth_grant(name) {
+        .Some(g) => .Some(g.risk),
+        .None => .None,
+    }
+}
+
+/// Returns the number of catalogued OAuth grants (37).
+pub fn oauth_grant_count() -> u64 {
+    oauth_grants().len()
+}

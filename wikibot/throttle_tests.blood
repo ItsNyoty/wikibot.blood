@@ -1,0 +1,65 @@
+namespace wikibot.blood
+
+// Pure tests for throttle.blood: RateLimiter.new / reserve semantics and
+// overflow handling. `new_rate_limiter`, `sleep_ms`, and the forwarding
+// `Wiki.Throttled` layer over a `Wiki` layer are compile-checked only.
+
+test "throttle: RateLimiter.new starts with no reservation" {
+    let lim = RateLimiter.new(100)
+    assert lim.min_interval_ms == 100
+    assert lim.next_allowed_ms == 0
+}
+
+test "throttle: first reserve is immediate and schedules the next slot" {
+    let lim = RateLimiter.new(100)
+    assert lim.reserve(1000) == 0
+    assert lim.next_allowed_ms == 1100
+}
+
+test "throttle: immediate second reserve waits one interval" {
+    let lim = RateLimiter.new(100)
+    assert lim.reserve(1000) == 0
+    assert lim.reserve(1000) == 100
+    assert lim.next_allowed_ms == 1200
+    assert lim.reserve(1000) == 200
+    assert lim.next_allowed_ms == 1300
+}
+
+test "throttle: early reserve advances from the previous slot, not now" {
+    let lim = RateLimiter.new(100)
+    assert lim.reserve(1000) == 0
+    assert lim.reserve(1050) == 50
+    assert lim.next_allowed_ms == 1200
+}
+
+test "throttle: reserve exactly at next_allowed is immediate" {
+    let lim = RateLimiter.new(100)
+    assert lim.reserve(1000) == 0
+    assert lim.reserve(1100) == 0
+    assert lim.next_allowed_ms == 1200
+}
+
+test "throttle: reserve after the interval is immediate and reschedules" {
+    let lim = RateLimiter.new(100)
+    assert lim.reserve(1000) == 0
+    assert lim.reserve(1450) == 0
+    assert lim.next_allowed_ms == 1550
+}
+
+test "throttle: zero interval never waits on a monotonic clock" {
+    let lim = RateLimiter.new(0)
+    assert lim.reserve(500) == 0
+    assert lim.next_allowed_ms == 500
+    assert lim.reserve(500) == 0
+    assert lim.next_allowed_ms == 500
+    assert lim.reserve(600) == 0
+    assert lim.next_allowed_ms == 600
+}
+
+test "throttle: large interval saturates at u64.MAX without overflow" {
+    let lim = RateLimiter { min_interval_ms: std.u64.MAX, next_allowed_ms: 0 }
+    assert lim.reserve(1000) == 0
+    assert lim.next_allowed_ms == std.u64.MAX
+    assert lim.reserve(1000) == std.u64.MAX - 1000
+    assert lim.next_allowed_ms == std.u64.MAX
+}

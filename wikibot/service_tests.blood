@@ -15,6 +15,10 @@ fn service_error_label(e: WikiError) -> str {
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
     }
 }
 
@@ -48,6 +52,25 @@ test "service: default fake token(rollback) returns test-rollback-token" {
     }
 }
 
+test "service: default fake page_content decodes the page fixture" {
+    provide { Wiki.Fake } {
+        let page = page_content("Main Page") ?
+        assert page.pageid == 1
+        assert page.title == "Main Page"
+        assert page.revid == 42
+        assert page.text == "Hello world"
+    }
+}
+
+test "service: default fake token(authmanagerinfo) returns test-authmanagerinfo-token" {
+    provide { Wiki.Fake } {
+        let t = token("authmanagerinfo") ?
+        assert t.token == "test-authmanagerinfo-token"
+        let wrapper = authmanagerinfo_token() ?
+        assert wrapper.token == "test-authmanagerinfo-token"
+    }
+}
+
 test "service: default fake token(nope) fails with InvalidToken" {
     provide { Wiki.Fake } {
         let result = try {
@@ -63,6 +86,10 @@ test "service: default fake token(nope) fails with InvalidToken" {
             WikiError.JsonError { .. } => service_error_label(WikiError.JsonError { message: "" }),
             WikiError.NotLoggedIn => service_error_label(WikiError.NotLoggedIn),
             WikiError.UserBlocked { .. } => service_error_label(WikiError.UserBlocked { info: "" }),
+            WikiError.SpamblacklistError { .. } => service_error_label(WikiError.SpamblacklistError { info: "" }),
+            WikiError.CaptchaError { .. } => service_error_label(WikiError.CaptchaError { info: "" }),
+            WikiError.ReadOnly { .. } => service_error_label(WikiError.ReadOnly { info: "" }),
+            WikiError.RateLimited { .. } => service_error_label(WikiError.RateLimited { info: "" }),
             std.json.Bad { .. } => "badjson",
         }
         assert result == "invalidtoken"

@@ -1,0 +1,622 @@
+namespace wikibot.blood
+
+// Tests for wikidata_claims.blood: claim reads (all wbgetclaims response
+// shapes), claim add/remove/value change, qualifiers, references and ranks.
+// `Wiki.ClaimsFake` answers canned wbgetclaims GETs and validates the CSRF
+// token plus the key parameters of every POST action.
+
+/// A fake `Wiki` layer for Wikidata claim fixtures.
+layer Wiki.ClaimsFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" {
+            if has_param(params, "meta", "tokens") {
+                let kind = param_value(params, "type") ?? ""
+                if kind == "csrf" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"tokens":{"csrftoken":"csrf-tok"}}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"batchcomplete":true,"query":{"tokens":{}}}"#,
+                }
+            }
+            fail WikiError.ApiError { code: "no-fixture", info: "claims fake only answers meta=tokens for query" }
+        }
+        if action != "wbgetclaims" {
+            fail WikiError.ApiError { code: "no-fixture", info: "no GET fixture for $action" }
+        }
+        let entity = param_value(params, "entity") ?? ""
+        let claim = param_value(params, "claim") ?? ""
+        let property = param_value(params, "property") ?? ""
+        if entity == "QBlocked" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"blocked","info":"You have been blocked."}}"#,
+            }
+        }
+        if entity == "QBadJson" {
+            return ApiResponse { ok: true, body: "not-json" }
+        }
+        if entity == "QApiError" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"some-error","info":"something went wrong"}}"#,
+            }
+        }
+        if entity == "QEmpty" {
+            return ApiResponse { ok: true, body: r#"{"claims":{}}"# }
+        }
+        if entity == "QSingle" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"claims":{"P31":{"id":"Q42$single","type":"statement","rank":"normal","mainsnak":{"snaktype":"value","datavalue":{"value":"Q5","type":"string"}}}}}"#,
+            }
+        }
+        if entity == "QTop" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"claim":{"id":"Q42$top","type":"statement","rank":"normal","mainsnak":{"snaktype":"value","property":"P31","datavalue":{"value":"Q5","type":"string"}}}}"#,
+            }
+        }
+        if entity == "Q42" && property == "P31" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"claims":{"P31":[{"id":"Q42$abc","type":"statement","rank":"normal","mainsnak":{"snaktype":"value","property":"P31","datavalue":{"value":{"entity-type":"item","numeric-id":5,"id":"Q5"},"type":"wikibase-entityid"}},"qualifiers":{"P580":[{"snaktype":"value","property":"P580","datavalue":{"value":{"time":"+2020-01-01T00:00:00Z","timezone":0,"before":0,"after":0,"precision":11,"calendarmodel":"http://www.wikidata.org/entity/Q1985727"},"type":"time"}}]},"references":[{"hash":"refhash1","snaks":{"P854":[{"snaktype":"value","property":"P854","datavalue":{"value":"https://example.org","type":"string"}}]},"snaks-order":["P854"]}]},{"id":"Q42$def","type":"statement","rank":"preferred","mainsnak":{"snaktype":"somevalue","property":"P31"}}]}}"#,
+            }
+        }
+        if entity == "Q42" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"claims":{"P31":[{"id":"Q42$abc","type":"statement","rank":"normal","mainsnak":{"snaktype":"value","property":"P31","datavalue":{"value":{"entity-type":"item","numeric-id":5,"id":"Q5"},"type":"wikibase-entityid"}},"qualifiers":{"P580":[{"snaktype":"value","property":"P580","datavalue":{"value":{"time":"+2020-01-01T00:00:00Z","timezone":0,"before":0,"after":0,"precision":11,"calendarmodel":"http://www.wikidata.org/entity/Q1985727"},"type":"time"}}]},"references":[{"hash":"refhash1","snaks":{"P854":[{"snaktype":"value","property":"P854","datavalue":{"value":"https://example.org","type":"string"}}]},"snaks-order":["P854"]}]},{"id":"Q42$def","type":"statement","rank":"preferred","mainsnak":{"snaktype":"somevalue","property":"P31"}}],"P999":[{"id":"Q42$novalue","type":"statement","rank":"deprecated","mainsnak":{"snaktype":"novalue","property":"P999"}}]}}"#,
+            }
+        }
+        if claim == "Q42$$abc" || claim == "Q42$$rank" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"claims":{"Q42$abc":[{"id":"Q42$abc","type":"statement","rank":"normal","mainsnak":{"snaktype":"value","property":"P31","datavalue":{"value":{"entity-type":"item","numeric-id":5,"id":"Q5"},"type":"wikibase-entityid"}},"qualifiers":{"P580":[{"snaktype":"value","property":"P580"}]},"references":[{"hash":"refhash1","snaks":{}}]}]}}"#,
+            }
+        }
+        if claim == "QFailSetRank" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"claims":{"QFailSetRank":[{"id":"QFailSetRank","rank":"normal","mainsnak":{"snaktype":"novalue","property":"P999"}}]}}"#,
+            }
+        }
+        if claim == "QMissing" {
+            return ApiResponse { ok: true, body: r#"{"claims":{}}"# }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no wbgetclaims fixture for entity $entity claim $claim" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        let token = param_value(params, "token") ?? ""
+        if token != "csrf-tok" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"badtoken","info":"Invalid CSRF token."}}"#,
+            }
+        }
+        if action == "wbcreateclaim" {
+            let entity = param_value(params, "entity") ?? ""
+            if entity == "QNoClaim" {
+                return ApiResponse { ok: true, body: r#"{"success":1}"# }
+            }
+            if entity == "QNoSummary" {
+                let st = param_value(params, "snaktype") ?? ""
+                let has_summary = match param_value(params, "summary") {
+                    .Some(_) => true,
+                    .None => false,
+                }
+                let has_value = match param_value(params, "value") {
+                    .Some(_) => true,
+                    .None => false,
+                }
+                if st == "novalue" && !has_summary && !has_value {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"claim":{"id":"Q42$nosummary","type":"claim"},"success":1}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"bad-data","info":"unexpected wbcreateclaim params"}}"#,
+                }
+            }
+            let property = param_value(params, "property") ?? ""
+            let st = param_value(params, "snaktype") ?? ""
+            let value = param_value(params, "value") ?? ""
+            let summary = param_value(params, "summary") ?? ""
+            let expected_value = r#"{"entity-type":"item","numeric-id":5,"id":"Q5"}"#
+            if entity == "Q42" && property == "P31" && st == "value" && value == expected_value && summary == "add claim" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"claim":{"id":"Q42$new","type":"claim"},"success":1}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"bad-data","info":"unexpected wbcreateclaim params"}}"#,
+            }
+        }
+        if action == "wbremoveclaims" {
+            let claim = param_value(params, "claim") ?? ""
+            if claim == "QBlocked" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"blocked","info":"You have been blocked."}}"#,
+                }
+            }
+            if claim == "QBadJsonPost" {
+                return ApiResponse { ok: true, body: "not-json" }
+            }
+            if claim == "QMissing" {
+                return ApiResponse { ok: true, body: r#"{}"# }
+            }
+            if claim == "QFail" {
+                return ApiResponse { ok: true, body: r#"{"success":0}"# }
+            }
+            if claim == "Q42$$nosummary" {
+                let has_summary = match param_value(params, "summary") {
+                    .Some(_) => true,
+                    .None => false,
+                }
+                if !has_summary {
+                    return ApiResponse { ok: true, body: r#"{"success":1}"# }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"bad-data","info":"summary should be omitted"}}"#,
+                }
+            }
+            if claim == "Q42$$abc" {
+                if (param_value(params, "summary") ?? "") == "remove" {
+                    return ApiResponse { ok: true, body: r#"{"success":1}"# }
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"bad-data","info":"unexpected wbremoveclaims params"}}"#,
+            }
+        }
+        if action == "wbsetclaimvalue" {
+            let claim = param_value(params, "claim") ?? ""
+            if claim == "QMissing" {
+                return ApiResponse { ok: true, body: r#"{}"# }
+            }
+            if claim == "Q42$$abc" {
+                let st = param_value(params, "snaktype") ?? ""
+                let value = param_value(params, "value") ?? ""
+                let summary = param_value(params, "summary") ?? ""
+                let expected_value = r#"{"text":"hello"}"#
+                if st == "value" && value == expected_value && summary == "fix value" {
+                    return ApiResponse { ok: true, body: r#"{"success":1}"# }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"bad-data","info":"unexpected wbsetclaimvalue params"}}"#,
+                }
+            }
+            if claim == "Q42$$novalue" {
+                let st = param_value(params, "snaktype") ?? ""
+                let has_value = match param_value(params, "value") {
+                    .Some(_) => true,
+                    .None => false,
+                }
+                if st == "novalue" && !has_value {
+                    return ApiResponse { ok: true, body: r#"{"success":1}"# }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"bad-data","info":"value should be omitted for novalue"}}"#,
+                }
+            }
+            return ApiResponse { ok: true, body: r#"{"success":1}"# }
+        }
+        if action == "wbsetqualifier" {
+            let claim = param_value(params, "claim") ?? ""
+            if claim == "QMissing" {
+                return ApiResponse { ok: true, body: r#"{}"# }
+            }
+            let property = param_value(params, "property") ?? ""
+            let snakhash = param_value(params, "snakhash") ?? ""
+            let st = param_value(params, "snaktype") ?? ""
+            let value = param_value(params, "value") ?? ""
+            let summary = param_value(params, "summary") ?? ""
+            if claim == "Q42$$abc" && property == "P580" && st == "value" && value == r#""2020""# && summary == "add qual" {
+                return ApiResponse { ok: true, body: r#"{"success":1}"# }
+            }
+            if claim == "Q42$$abc" && snakhash == "qhash1" && st == "value" && value == r#""2021""# && summary == "set qual" {
+                return ApiResponse { ok: true, body: r#"{"success":1}"# }
+            }
+            if claim == "Q42$$setq" && snakhash == "qhash1" && value == r#""2021""# {
+                let has_st = match param_value(params, "snaktype") {
+                    .Some(_) => true,
+                    .None => false,
+                }
+                if !has_st {
+                    return ApiResponse { ok: true, body: r#"{"success":1}"# }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"bad-data","info":"snaktype should be omitted"}}"#,
+                }
+            }
+            if claim == "Q42$$addq" && property == "P580" && st == "novalue" {
+                let has_value = match param_value(params, "value") {
+                    .Some(_) => true,
+                    .None => false,
+                }
+                if !has_value {
+                    return ApiResponse { ok: true, body: r#"{"success":1}"# }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"bad-data","info":"value should be omitted for novalue"}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"bad-data","info":"unexpected wbsetqualifier params"}}"#,
+            }
+        }
+        if action == "wbremovequalifiers" {
+            let claim = param_value(params, "claim") ?? ""
+            let qualifiers = param_value(params, "qualifiers") ?? ""
+            if claim == "QMissing" {
+                return ApiResponse { ok: true, body: r#"{}"# }
+            }
+            if claim == "Q42$$abc" && qualifiers == "qhash1" && (param_value(params, "summary") ?? "") == "remove qual" {
+                return ApiResponse { ok: true, body: r#"{"success":1}"# }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"bad-data","info":"unexpected wbremovequalifiers params"}}"#,
+            }
+        }
+        if action == "wbsetreference" {
+            let statement = param_value(params, "statement") ?? ""
+            let snaks = param_value(params, "snaks") ?? ""
+            let reference = param_value(params, "reference") ?? ""
+            let summary = param_value(params, "summary") ?? ""
+            if statement == "QMissing" {
+                return ApiResponse { ok: true, body: r#"{}"# }
+            }
+            if statement == "Q42$$abc" && snaks.contains("P854") {
+                if reference == "refhash1" && summary == "set ref" {
+                    return ApiResponse { ok: true, body: r#"{"success":1}"# }
+                }
+                if reference.is_empty() && summary == "add ref" {
+                    return ApiResponse { ok: true, body: r#"{"success":1}"# }
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"bad-data","info":"unexpected wbsetreference params"}}"#,
+            }
+        }
+        if action == "wbremovereferences" {
+            let statement = param_value(params, "statement") ?? ""
+            let references = param_value(params, "references") ?? ""
+            if statement == "QMissing" {
+                return ApiResponse { ok: true, body: r#"{}"# }
+            }
+            if statement == "Q42$$abc" && references == "refhash1" && (param_value(params, "summary") ?? "") == "remove ref" {
+                return ApiResponse { ok: true, body: r#"{"success":1}"# }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"bad-data","info":"unexpected wbremovereferences params"}}"#,
+            }
+        }
+        if action == "wbsetclaim" {
+            let claim = param_value(params, "claim") ?? ""
+            if claim.contains("QFailSetRank") {
+                return ApiResponse { ok: true, body: r#"{}"# }
+            }
+            if claim.contains("Q42$$abc") && claim.contains(r#""rank":"preferred""#) && claim.contains(r#""qualifiers""#) && claim.contains(r#""references""#) && (param_value(params, "summary") ?? "") == "rank it" {
+                return ApiResponse { ok: true, body: r#"{"success":1}"# }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"bad-data","info":"unexpected wbsetclaim params"}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no POST fixture for $action" }
+    }
+}
+
+/// Classifies the outcome of `wd_get_claims` with an exhaustive catch over
+/// every `WikiError` variant and `std.json.Bad`.
+fn claims_get_error(entity: str) -> str needs { Wiki } {
+    try {
+        let claims = wd_get_claims(entity) ?
+        "ok-${claims.len()}"
+    } catch {
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.ApiError { code, .. } => code,
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Builds a `SnakSpec` for tests.
+fn claims_snak(snaktype: str, value_json: str) -> SnakSpec {
+    SnakSpec { snaktype: snaktype.clone(), value_json: value_json.clone() }
+}
+
+/// Builds a `QualifierPatch` for tests.
+fn claims_qpatch(snakhash: str, snaktype: str, value_json: str) -> QualifierPatch {
+    QualifierPatch {
+        snakhash: snakhash.clone(),
+        snaktype: snaktype.clone(),
+        value_json: value_json.clone(),
+    }
+}
+
+/// Builds a `ReferencePatch` for tests.
+fn claims_rpatch(reference_hash: str, snaks_json: str) -> ReferencePatch {
+    ReferencePatch {
+        reference_hash: reference_hash.clone(),
+        snaks_json: snaks_json.clone(),
+    }
+}
+
+/// Classifies validation, failure and API-error outcomes across the claims
+/// write functions with one exhaustive catch.
+fn claims_write_error(kind: str) -> str needs { Wiki } {
+    try {
+        if kind == "add-snaktype" {
+            let _ = wd_add_claim("Q42", "P31", claims_snak("bogus", r#"{"x":1}"#), "") ?
+        } else if kind == "add-value" {
+            let _ = wd_add_claim("Q42", "P31", claims_snak("value", ""), "") ?
+        } else if kind == "add-ok" {
+            let _ = wd_add_claim("Q42", "P31", claims_snak("value", r#"{"entity-type":"item","numeric-id":5,"id":"Q5"}"#), "add claim") ?
+        } else if kind == "set-value-snaktype" {
+            let _ = wd_set_claim_value("Q42$$abc", claims_snak("bogus", ""), "") ?
+        } else if kind == "set-value-empty" {
+            let _ = wd_set_claim_value("Q42$$abc", claims_snak("value", "   "), "") ?
+        } else if kind == "set-value-ok" {
+            let _ = wd_set_claim_value("Q42$$abc", claims_snak("value", r#"{"text":"hello"}"#), "fix value") ?
+        } else if kind == "add-q-snaktype" {
+            let _ = wd_add_qualifier("Q42$$abc", "P580", claims_snak("bogus", ""), "") ?
+        } else if kind == "add-q-value" {
+            let _ = wd_add_qualifier("Q42$$abc", "P580", claims_snak("value", ""), "") ?
+        } else if kind == "set-q-snaktype" {
+            let _ = wd_set_qualifier("Q42$$abc", claims_qpatch("qhash1", "bogus", ""), "") ?
+        } else if kind == "rank-bad" {
+            let _ = wd_set_claim_rank("Q42$$abc", "super", "") ?
+        } else if kind == "rank-missing" {
+            let _ = wd_set_claim_rank("QMissing", "preferred", "") ?
+        } else if kind == "rank-fail" {
+            let _ = wd_set_claim_rank("QFailSetRank", "preferred", "") ?
+        } else if kind == "remove-missing-success" {
+            let _ = wd_remove_claim("QMissing", "") ?
+        } else if kind == "remove-false" {
+            let _ = wd_remove_claim("QFail", "") ?
+        } else if kind == "set-value-fail" {
+            let _ = wd_set_claim_value("QMissing", claims_snak("novalue", ""), "") ?
+        } else if kind == "add-q-fail" {
+            let _ = wd_add_qualifier("QMissing", "P580", claims_snak("novalue", ""), "") ?
+        } else if kind == "set-q-fail" {
+            let _ = wd_set_qualifier("QMissing", claims_qpatch("qhash1", "", ""), "") ?
+        } else if kind == "remove-q-fail" {
+            let _ = wd_remove_qualifier("QMissing", "qhash1", "") ?
+        } else if kind == "add-ref-fail" {
+            let _ = wd_add_reference("QMissing", "{}", "") ?
+        } else if kind == "set-ref-fail" {
+            let _ = wd_set_reference("QMissing", claims_rpatch("refhash1", "{}"), "") ?
+        } else if kind == "remove-ref-fail" {
+            let _ = wd_remove_reference("QMissing", "refhash1", "") ?
+        } else if kind == "blocked-post" {
+            let _ = wd_remove_claim("QBlocked", "") ?
+        } else if kind == "badjson-post" {
+            let _ = wd_remove_claim("QBadJsonPost", "") ?
+        }
+        "ok"
+    } catch {
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.ApiError { code, .. } => code,
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+test "wikidata claims: Claim.new is empty" {
+    let c = Claim.new()
+    assert c.id == ""
+    assert c.property == ""
+    assert c.qualifiers_json == ""
+    assert c.references_json == ""
+    assert c.raw_json == ""
+}
+
+test "wikidata claims: wd_get_claims flattens properties in map order" {
+    provide { Wiki.ClaimsFake } {
+        let claims = wd_get_claims("Q42") ?
+        assert claims.len() == 3
+        let first = claims.get_cloned(0) ?? Claim.new()
+        assert first.id == "Q42$$abc"
+        assert first.property == "P31"
+        assert first.rank == "normal"
+        assert first.snaktype == "value"
+        assert first.datatype == "wikibase-entityid"
+        assert first.value == r#"{"entity-type":"item","numeric-id":5,"id":"Q5"}"#
+        assert first.qualifiers_json.contains("P580")
+        assert first.qualifiers_json.contains("+2020-01-01T00:00:00Z")
+        assert first.references_json.contains("refhash1")
+        assert first.references_json.contains("P854")
+        assert first.raw_json.contains("Q42$$abc")
+        let second = claims.get_cloned(1) ?? Claim.new()
+        assert second.id == "Q42$$def"
+        assert second.rank == "preferred"
+        assert second.snaktype == "somevalue"
+        assert second.value == ""
+        assert second.datatype == ""
+        assert second.qualifiers_json == "{}"
+        assert second.references_json == "[]"
+        let third = claims.get_cloned(2) ?? Claim.new()
+        assert third.id == "Q42$$novalue"
+        assert third.property == "P999"
+        assert third.rank == "deprecated"
+        assert third.snaktype == "novalue"
+    }
+}
+
+test "wikidata claims: wd_get_claims_for filters by property" {
+    provide { Wiki.ClaimsFake } {
+        let claims = wd_get_claims_for("Q42", "P31") ?
+        assert claims.len() == 2
+        assert (claims.get_cloned(0) ?? Claim.new()).id == "Q42$$abc"
+        assert (claims.get_cloned(1) ?? Claim.new()).id == "Q42$$def"
+    }
+}
+
+test "wikidata claims: wd_get_claim handles GUID and single/top-level shapes" {
+    provide { Wiki.ClaimsFake } {
+        let by_guid = wd_get_claim("Q42$$abc") ?
+        assert by_guid.is_some()
+        let c = by_guid ?? Claim.new()
+        assert c.id == "Q42$$abc"
+        assert c.property == "P31"
+        let single = wd_get_claims("QSingle") ?
+        assert single.len() == 1
+        let sc = single.get_cloned(0) ?? Claim.new()
+        assert sc.id == "Q42$$single"
+        assert sc.property == "P31"
+        let top = wd_get_claims("QTop") ?
+        assert top.len() == 1
+        let tc = top.get_cloned(0) ?? Claim.new()
+        assert tc.id == "Q42$$top"
+        assert tc.property == "P31"
+        let missing = wd_get_claim("QMissing") ?
+        assert missing.is_none()
+        let empty = wd_get_claims("QEmpty") ?
+        assert empty.len() == 0
+    }
+}
+
+test "wikidata claims: wd_get_claims maps API errors and bad JSON" {
+    provide { Wiki.ClaimsFake } {
+        assert claims_get_error("QBlocked") == "userblocked"
+        assert claims_get_error("QBadJson") == "badjson"
+        assert claims_get_error("QApiError") == "some-error"
+    }
+}
+
+test "wikidata claims: wd_add_claim returns new id and validates snaktype/value" {
+    provide { Wiki.ClaimsFake } {
+        let id = wd_add_claim("Q42", "P31", claims_snak("value", r#"{"entity-type":"item","numeric-id":5,"id":"Q5"}"#), "add claim") ?
+        assert id == "Q42$$new"
+        let nosummary = wd_add_claim("QNoSummary", "P31", claims_snak("novalue", ""), "") ?
+        assert nosummary == "Q42$$nosummary"
+        assert claims_write_error("add-ok") == "ok"
+        assert claims_write_error("add-snaktype") == "bad-snaktype"
+        assert claims_write_error("add-value") == "bad-value"
+    }
+}
+
+test "wikidata claims: wd_add_claim fails no-claim when response lacks claim" {
+    provide { Wiki.ClaimsFake } {
+        let r = try {
+            let id = wd_add_claim("QNoClaim", "P31", claims_snak("novalue", ""), "") ?
+            "ok-${id}"
+        } catch {
+            WikiError.ApiError { code, .. } => code,
+            WikiError.InvalidTitle { .. } => "invalidtitle",
+            WikiError.HttpError { .. } => "httperror",
+            WikiError.JsonError { .. } => "jsonerror",
+            WikiError.NotLoggedIn => "notloggedin",
+            WikiError.UserBlocked { .. } => "userblocked",
+            WikiError.SpamblacklistError { .. } => "spamblacklist",
+            WikiError.CaptchaError { .. } => "captcha",
+            WikiError.ReadOnly { .. } => "readonly",
+            WikiError.RateLimited { .. } => "ratelimited",
+            WikiError.EditConflict => "editconflict",
+            WikiError.PageNotFound { .. } => "pagenotfound",
+            WikiError.InvalidToken => "invalidtoken",
+            std.json.Bad { .. } => "badjson",
+        }
+        assert r == "no-claim"
+    }
+}
+
+test "wikidata claims: wd_remove_claim returns true on success and handles optional summary" {
+    provide { Wiki.ClaimsFake } {
+        assert wd_remove_claim("Q42$$abc", "remove") ?
+        assert wd_remove_claim("Q42$$nosummary", "") ?
+        assert claims_write_error("remove-missing-success") == "remove-failed"
+        assert claims_write_error("remove-false") == "remove-failed"
+        assert claims_write_error("blocked-post") == "userblocked"
+        assert claims_write_error("badjson-post") == "badjson"
+    }
+}
+
+test "wikidata claims: wd_set_claim_value changes value and validates snaktype" {
+    provide { Wiki.ClaimsFake } {
+        assert wd_set_claim_value("Q42$$abc", claims_snak("value", r#"{"text":"hello"}"#), "fix value") ?
+        assert wd_set_claim_value("Q42$$novalue", claims_snak("novalue", ""), "") ?
+        assert claims_write_error("set-value-ok") == "ok"
+        assert claims_write_error("set-value-snaktype") == "bad-snaktype"
+        assert claims_write_error("set-value-empty") == "bad-value"
+        assert claims_write_error("set-value-fail") == "set-value-failed"
+    }
+}
+
+test "wikidata claims: qualifiers add, set and remove" {
+    provide { Wiki.ClaimsFake } {
+        assert wd_add_qualifier("Q42$$abc", "P580", claims_snak("value", r#""2020""#), "add qual") ?
+        assert wd_add_qualifier("Q42$$addq", "P580", claims_snak("novalue", ""), "") ?
+        assert wd_set_qualifier("Q42$$abc", claims_qpatch("qhash1", "value", r#""2021""#), "set qual") ?
+        assert wd_set_qualifier("Q42$$setq", claims_qpatch("qhash1", "", r#""2021""#), "") ?
+        assert wd_remove_qualifier("Q42$$abc", "qhash1", "remove qual") ?
+        assert claims_write_error("add-q-snaktype") == "bad-snaktype"
+        assert claims_write_error("add-q-value") == "bad-value"
+        assert claims_write_error("set-q-snaktype") == "bad-snaktype"
+        assert claims_write_error("add-q-fail") == "add-qualifier-failed"
+        assert claims_write_error("set-q-fail") == "set-qualifier-failed"
+        assert claims_write_error("remove-q-fail") == "remove-qualifier-failed"
+    }
+}
+
+test "wikidata claims: references add, set and remove" {
+    provide { Wiki.ClaimsFake } {
+        let snaks = r#"{"P854":[{"snaktype":"value","property":"P854","datavalue":{"value":"https://example.org","type":"string"}}]}"#
+        assert wd_add_reference("Q42$$abc", snaks, "add ref") ?
+        assert wd_set_reference("Q42$$abc", claims_rpatch("refhash1", snaks), "set ref") ?
+        assert wd_remove_reference("Q42$$abc", "refhash1", "remove ref") ?
+        assert claims_write_error("add-ref-fail") == "add-reference-failed"
+        assert claims_write_error("set-ref-fail") == "set-reference-failed"
+        assert claims_write_error("remove-ref-fail") == "remove-reference-failed"
+    }
+}
+
+test "wikidata claims: wd_set_claim_rank fetches, updates rank and preserves statement" {
+    provide { Wiki.ClaimsFake } {
+        assert wd_set_claim_rank("Q42$$abc", "preferred", "rank it") ?
+        assert claims_write_error("rank-bad") == "bad-rank"
+        assert claims_write_error("rank-missing") == "no-claim"
+        assert claims_write_error("rank-fail") == "set-rank-failed"
+    }
+}

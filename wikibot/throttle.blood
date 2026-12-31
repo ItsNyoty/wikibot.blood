@@ -1,0 +1,81 @@
+namespace wikibot.blood
+
+// Pure rate-limiter state plus a forwarding `Wiki.Throttled` layer.
+// The limiter spaces requests at least `min_interval_ms` apart using the
+// monotonic clock. Share one `RateLimiter` across concurrent callers by wrapping
+// it in `new_rate_limiter` (a `Shared<Mutex<RateLimiter>>`).
+
+/// Sliding reservation state for a minimum interval between requests.
+///
+/// `next_allowed_ms` is the earliest monotonic time (milliseconds) at which the
+/// next request may start; 0 means no reservation has been made yet.
+@derive(std.Eq, Copy)
+pub struct RateLimiter {
+    pub min_interval_ms: u64,
+    pub next_allowed_ms: u64,
+}
+
+/// Creates a limiter with interval `min_interval_ms` and no reservation yet.
+pub fn RateLimiter.new(min_interval_ms: u64) -> RateLimiter {
+    RateLimiter { min_interval_ms: min_interval_ms, next_allowed_ms: 0 }
+}
+
+/// Reserves one request slot at monotonic time `now_ms`, mutating the limiter,
+/// and returns how many milliseconds the caller must wait before sending.
+///
+/// The slot starts at `max(now_ms, next_allowed_ms)`. The wait is
+/// `start - now_ms` (0 when the slot is free), and `next_allowed_ms` becomes
+/// `start + min_interval_ms` (saturating at `u64.MAX`). With `min_interval_ms == 0`
+/// and no future reservation the wait is 0 (a manually constructed limiter with a
+/// future `next_allowed_ms` still waits until that slot). Back-to-back calls reserve
+/// successive intervals from the previous reservation, not from the current time,
+/// so a caller that starts early still advances the schedule by one interval.
+pub fn RateLimiter.reserve(mut limiter: RateLimiter, now_ms: u64) -> u64 {
+    let start: u64 = if now_ms > limiter.next_allowed_ms { now_ms } else { limiter.next_allowed_ms }
+    let wait: u64 = if start > now_ms { start - now_ms } else { 0 }
+    limiter.next_allowed_ms = if start > std.u64.MAX - limiter.min_interval_ms {
+        std.u64.MAX
+    } else {
+        start + limiter.min_interval_ms
+    }
+    wait
+}
+
+/// Returns a shared, mutex-protected limiter for use with `Wiki.Throttled`
+/// and concurrent callers.
+pub fn new_rate_limiter(min_interval_ms: u64) -> std.sync.Shared<std.sync.Mutex<RateLimiter>> {
+    std.sync.Shared.new_mutex<RateLimiter>(RateLimiter.new(min_interval_ms))
+}
+
+/// Sleeps for `ms` milliseconds on `std.sys.Clock`. Zero returns at once. Values
+/// too large for `std.time.millis` (above about 292 years) are capped so the
+/// nanosecond conversion cannot overflow.
+pub fn sleep_ms(ms: u64) needs { std.sys.Clock } {
+    if ms == 0 { return }
+    let cap: u64 = (std.i64.MAX / 1_000_000).to_u64()
+    let bounded: u64 = if ms > cap { cap } else { ms }
+    std.sys.Clock.sleep(std.time.millis(bounded.to_i64()))
+}
+
+/// Forwards both `Wiki` operations to the enclosing `Wiki` layer after waiting
+/// for a slot from `limiter` (reserving at the current `std.sys.Clock.now()`
+/// milliseconds). A `min_interval_ms` of 0 never sleeps.
+pub layer Wiki.Throttled(move limiter: std.sync.Shared<std.sync.Mutex<RateLimiter>>): Wiki needs { Wiki, std.sys.Clock } fails { WikiError } {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        let now_ms: u64 = std.sys.Clock.now() / 1_000_000
+        let wait: u64 = std.sync.Shared.with_mutex<RateLimiter, u64>(limiter, |mut lim: RateLimiter| -> u64 {
+            lim.reserve(now_ms)
+        })
+        sleep_ms(wait)
+        Wiki.request(action, params) ?
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        let now_ms: u64 = std.sys.Clock.now() / 1_000_000
+        let wait: u64 = std.sync.Shared.with_mutex<RateLimiter, u64>(limiter, |mut lim: RateLimiter| -> u64 {
+            lim.reserve(now_ms)
+        })
+        sleep_ms(wait)
+        Wiki.request_post(action, params) ?
+    }
+}

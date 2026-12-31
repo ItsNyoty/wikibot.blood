@@ -1,0 +1,228 @@
+namespace wikibot.blood
+
+// User-config-style configuration for wikibot.blood.
+// A `WikiConfig` is plain data gathered from environment-style key/value pairs
+// or from `std.sys.Env`; `Wiki.LiveConfig` provides a Wiki layer from it.
+
+/// Environment variable naming the MediaWiki API endpoint.
+pub const ENV_API_BASE: str = "WIKI_API_BASE"
+/// Environment variable naming the User-Agent header.
+pub const ENV_USER_AGENT: str = "WIKI_USER_AGENT"
+/// Environment variable holding an OAuth 2.0 bearer access token.
+pub const ENV_ACCESS_TOKEN: str = "WIKI_ACCESS_TOKEN"
+/// Environment variable holding the OAuth 1.0a consumer key.
+pub const ENV_OAUTH1_CONSUMER_KEY: str = "WIKI_OAUTH1_CONSUMER_KEY"
+/// Environment variable holding the OAuth 1.0a consumer secret.
+pub const ENV_OAUTH1_CONSUMER_SECRET: str = "WIKI_OAUTH1_CONSUMER_SECRET"
+/// Environment variable holding the OAuth 1.0a access token.
+pub const ENV_OAUTH1_ACCESS_TOKEN: str = "WIKI_OAUTH1_ACCESS_TOKEN"
+/// Environment variable holding the OAuth 1.0a access token secret.
+pub const ENV_OAUTH1_ACCESS_TOKEN_SECRET: str = "WIKI_OAUTH1_ACCESS_TOKEN_SECRET"
+/// Environment variable setting the maximum retry count (default 2).
+pub const ENV_MAX_RETRIES: str = "WIKI_MAX_RETRIES"
+/// Environment variable setting the base retry backoff in milliseconds (default 500).
+pub const ENV_RETRY_BASE_MS: str = "WIKI_RETRY_BASE_MS"
+/// Environment variable setting the maximum retry backoff in milliseconds (default 30000).
+pub const ENV_RETRY_MAX_MS: str = "WIKI_RETRY_MAX_MS"
+/// Environment variable enabling MediaWiki `maxlag` with this many seconds (default 0 = off).
+pub const ENV_MAXLAG: str = "WIKI_MAXLAG"
+/// Environment variable setting the minimum milliseconds between throttled requests (default 0 = off).
+pub const ENV_MIN_INTERVAL_MS: str = "WIKI_MIN_INTERVAL_MS"
+/// Environment variable setting the log level: `silent`, `error`, `info`, or `debug` (default `silent`).
+pub const ENV_LOG: str = "WIKI_LOG"
+
+/// Resolved wikibot configuration: endpoint, auth, retry/maxlag, throttling, and log level.
+///
+/// `oauth1` is `Some` only when all four OAuth 1.0a values are non-empty.
+/// `oauth1_incomplete` is `true` when some but not all four are set; layers that
+/// use the config (`Wiki.Live`, `Wiki.LiveConfig`) fail with
+/// `WikiError.ApiError { code: "bad-oauth1-config", ... }` rather than silently
+/// falling back to a bearer token. When `oauth1` is `Some`, OAuth 1.0a signing takes
+/// precedence over `access_token`; otherwise `access_token` is sent as a bearer
+/// token when non-empty, and requests are anonymous when neither is configured.
+@derive(std.Json, std.Eq)
+pub struct WikiConfig {
+    pub api_base: str,
+    pub user_agent: str,
+    pub access_token: Option<str>,
+    pub oauth1: Option<OAuth1Credentials>,
+    pub oauth1_incomplete: bool = false,
+    pub max_retries: u64,
+    pub retry_base_ms: u64,
+    pub retry_max_ms: u64,
+    pub maxlag_seconds: u64,
+    pub min_interval_ms: u64,
+    pub log_level: str,
+}
+
+/// Returns the default configuration: English Wikipedia, the default User-Agent,
+/// no auth, 2 retries with 500 ms base and 30000 ms cap backoff, maxlag off,
+/// throttling off, and logging silent.
+pub fn WikiConfig.new() -> WikiConfig {
+    WikiConfig {
+        api_base: DEFAULT_API_BASE,
+        user_agent: DEFAULT_USER_AGENT,
+        access_token: .None,
+        oauth1: .None,
+        oauth1_incomplete: false,
+        max_retries: 2,
+        retry_base_ms: 500,
+        retry_max_ms: 30000,
+        maxlag_seconds: 0,
+        min_interval_ms: 0,
+        log_level: "silent",
+    }
+}
+
+/// Looks up `key` in `pairs`, taking the last non-empty value. Empty values count as unset.
+priv fn config_value(pairs: Vec<(str, str)>, key: str) -> Option<str> {
+    let found: Option<str> = .None
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= pairs.len() { break }
+        let (k, v) = pairs[i]
+        if k == key && !v.is_empty() {
+            found = .Some(v.clone())
+        }
+        continue(i + 1)
+    }
+    found
+}
+
+/// Parses a non-negative decimal integer, returning `default` for empty, malformed,
+/// negative, or overflowing input. Surrounding whitespace is ignored.
+priv fn config_parse_u64(value: str, default: u64) -> u64 {
+    let t = value.trim()
+    if t.is_empty() { return default }
+    let parsed = try {
+        std.num.parse_u64(t) ?
+    } catch {
+        std.Malformed { .. } => return default,
+        std.Overflow {} => return default,
+    }
+    parsed
+}
+
+/// Normalizes a log level name; unknown values become `"silent"`. Whitespace is ignored.
+priv fn config_log_level(value: str) -> str {
+    match value.trim() {
+        "silent" => "silent",
+        "error" => "error",
+        "info" => "info",
+        "debug" => "debug",
+        _ => "silent",
+    }
+}
+
+/// Builds a `WikiConfig` from environment-style `(key, value)` pairs.
+///
+/// Recognized keys are the `WIKI_*` constants in this file. Values are applied in
+/// order and the last non-empty value wins; an empty value counts as unset and
+/// keeps the default (or an earlier value). Invalid numbers fall back to the
+/// default, and an unknown `WIKI_LOG` value becomes `"silent"`.
+///
+/// The four `WIKI_OAUTH1_*` values are all-or-nothing: with all four present
+/// `oauth1` is `Some`; with none `oauth1` is `None`; with only some present
+/// `oauth1` stays `None` and `oauth1_incomplete` becomes `true` so layers that use
+/// the config can reject the partial setup.
+pub fn config_from_pairs(pairs: Vec<(str, str)>) -> WikiConfig {
+    let cfg = WikiConfig.new()
+
+    match config_value(pairs, ENV_API_BASE) {
+        .Some(v) => { cfg.api_base = v },
+        .None => (),
+    }
+    match config_value(pairs, ENV_USER_AGENT) {
+        .Some(v) => { cfg.user_agent = v },
+        .None => (),
+    }
+    match config_value(pairs, ENV_ACCESS_TOKEN) {
+        .Some(v) => { cfg.access_token = .Some(v) },
+        .None => (),
+    }
+    match config_value(pairs, ENV_MAX_RETRIES) {
+        .Some(v) => { cfg.max_retries = config_parse_u64(v, cfg.max_retries) },
+        .None => (),
+    }
+    match config_value(pairs, ENV_RETRY_BASE_MS) {
+        .Some(v) => { cfg.retry_base_ms = config_parse_u64(v, cfg.retry_base_ms) },
+        .None => (),
+    }
+    match config_value(pairs, ENV_RETRY_MAX_MS) {
+        .Some(v) => { cfg.retry_max_ms = config_parse_u64(v, cfg.retry_max_ms) },
+        .None => (),
+    }
+    match config_value(pairs, ENV_MAXLAG) {
+        .Some(v) => { cfg.maxlag_seconds = config_parse_u64(v, cfg.maxlag_seconds) },
+        .None => (),
+    }
+    match config_value(pairs, ENV_MIN_INTERVAL_MS) {
+        .Some(v) => { cfg.min_interval_ms = config_parse_u64(v, cfg.min_interval_ms) },
+        .None => (),
+    }
+    match config_value(pairs, ENV_LOG) {
+        .Some(v) => { cfg.log_level = config_log_level(v) },
+        .None => (),
+    }
+
+    let consumer_key = config_value(pairs, ENV_OAUTH1_CONSUMER_KEY)
+    let consumer_secret = config_value(pairs, ENV_OAUTH1_CONSUMER_SECRET)
+    let oauth_access_token = config_value(pairs, ENV_OAUTH1_ACCESS_TOKEN)
+    let access_token_secret = config_value(pairs, ENV_OAUTH1_ACCESS_TOKEN_SECRET)
+    let present: u64 = 0
+    match consumer_key {
+        .Some(_) => { present = present + 1 },
+        .None => (),
+    }
+    match consumer_secret {
+        .Some(_) => { present = present + 1 },
+        .None => (),
+    }
+    match oauth_access_token {
+        .Some(_) => { present = present + 1 },
+        .None => (),
+    }
+    match access_token_secret {
+        .Some(_) => { present = present + 1 },
+        .None => (),
+    }
+    if present == 4 {
+        cfg.oauth1 = .Some(OAuth1Credentials {
+            consumer_key: consumer_key ?? "",
+            consumer_secret: consumer_secret ?? "",
+            access_token: oauth_access_token ?? "",
+            access_token_secret: access_token_secret ?? "",
+        })
+    } else if present > 0 {
+        cfg.oauth1_incomplete = true
+    }
+    cfg
+}
+
+/// Reads the recognized `WIKI_*` environment variables (empty values count as
+/// unset) and builds a `WikiConfig` via [[config_from_pairs]].
+pub fn config_from_env() -> WikiConfig needs { std.sys.Env } {
+    let keys: [str] = [
+        ENV_API_BASE,
+        ENV_USER_AGENT,
+        ENV_ACCESS_TOKEN,
+        ENV_OAUTH1_CONSUMER_KEY,
+        ENV_OAUTH1_CONSUMER_SECRET,
+        ENV_OAUTH1_ACCESS_TOKEN,
+        ENV_OAUTH1_ACCESS_TOKEN_SECRET,
+        ENV_MAX_RETRIES,
+        ENV_RETRY_BASE_MS,
+        ENV_RETRY_MAX_MS,
+        ENV_MAXLAG,
+        ENV_MIN_INTERVAL_MS,
+        ENV_LOG,
+    ]
+    let pairs: Vec<(str, str)> = Vec.new<(str, str)>()
+    for key in keys {
+        match std.sys.Env.var_non_empty(key) {
+            .Some(value) => pairs.push((key.clone(), value)),
+            .None => (),
+        }
+    }
+    config_from_pairs(pairs)
+}

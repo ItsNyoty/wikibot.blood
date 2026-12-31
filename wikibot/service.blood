@@ -49,9 +49,8 @@ fn live_request(api_base: str, user_agent: str, bearer: Option<str>, action: str
     ApiResponse { ok: true, body }
 }
 
-/// POST helper for the live layers; all config is passed in (no environment reads here).
-fn live_request_post(api_base: str, user_agent: str, bearer: Option<str>, action: str, params: Vec<(str, str)>) -> ApiResponse needs { http.Client } fails { WikiError } {
-    let url = api_url(api_base, action, [])
+/// Builds the form-encoded body for POST `params` (`application/x-www-form-urlencoded`).
+fn form_encode_params(params: Vec<(str, str)>) -> str {
     let form_body: str = ""
     let i: u64 = 0
     loop (i: u64 = i) {
@@ -63,6 +62,13 @@ fn live_request_post(api_base: str, user_agent: str, bearer: Option<str>, action
         std.url.encode_form(mut form_body, v)
         continue(i + 1)
     }
+    form_body
+}
+
+/// POST helper for the live layers; all config is passed in (no environment reads here).
+fn live_request_post(api_base: str, user_agent: str, bearer: Option<str>, action: str, params: Vec<(str, str)>) -> ApiResponse needs { http.Client } fails { WikiError } {
+    let url = api_url(api_base, action, [])
+    let form_body: str = form_encode_params(params)
     let body_bytes = std.bytes.of_str(form_body)
     let auth = normalize_bearer(bearer)
     let request = try {
@@ -87,36 +93,321 @@ fn live_request_post(api_base: str, user_agent: str, bearer: Option<str>, action
     ApiResponse { ok: true, body: resp_body }
 }
 
-/// Reads environment variable `name`, treating an exported-but-empty value as unset.
-fn env_non_empty(name: str) -> Option<str> needs { std.sys.Env } {
-    match std.sys.Env.var(name) {
-        .Some(value) => if value.is_empty() { .None } else { .Some(value) },
-        .None => .None,
+/// One HTTP attempt's result, before retry and error interpretation.
+priv struct LiveHttpResult {
+    status: u16,
+    retry_after: Option<str>,
+    body: str,
+}
+
+/// Authorization attached to one live request attempt.
+priv enum LiveAuth {
+    Anonymous,
+    Bearer { token: str },
+    Header { value: str },
+}
+
+/// Generates a 128-bit random OAuth 1.0a nonce as lowercase hex (32 characters).
+/// A failure from `std.sys.Random` becomes `WikiError.ApiError { code: "oauth1-nonce", ... }`.
+priv fn oauth1_nonce() -> str needs { std.sys.Random } fails { WikiError } {
+    let bytes = try {
+        std.sys.Random.bytes(16) ?
+    } catch {
+        _ => fail WikiError.ApiError { code: "oauth1-nonce", info: "failed to generate OAuth 1.0a nonce" },
+    }
+    std.enc.hex_str(bytes.view_of())
+}
+
+/// Picks the Authorization for one attempt and computes any OAuth 1.0a signature.
+///
+/// OAuth 1.0a credentials win when present and sign `action`, `format=json`,
+/// `formatversion=2` plus `params` over `api_base` with HTTP `method`. Otherwise a
+/// non-empty bearer token becomes `Authorization: Bearer ...`, otherwise anonymous.
+/// `signed_params` must be the exact effective request parameters (after maxlag).
+priv fn live_auth_for(
+    method: str,
+    api_base: str,
+    action: str,
+    signed_params: Vec<(str, str)>,
+    bearer: Option<str>,
+    oauth1: Option<OAuth1Credentials>,
+) -> LiveAuth needs { std.sys.Random, std.sys.Clock } fails { WikiError } {
+    match oauth1 {
+        .Some(creds) => {
+            let nonce = oauth1_nonce() ?
+            let wall_ns: i64 = std.sys.Clock.wall().ns
+            let secs: i64 = if wall_ns < 0 { 0 } else { wall_ns / 1_000_000_000 }
+            let timestamp: str = "${secs}"
+            let value = oauth1_signed_header(method, api_base, action, signed_params, creds, nonce, timestamp)
+            .Header { value }
+        },
+        .None => match normalize_bearer(bearer) {
+            .Some(token) => .Bearer { token },
+            .None => .Anonymous,
+        },
     }
 }
 
-/// Live layer: hits a real MediaWiki API over HTTP.
-/// Reads `WIKI_API_BASE`, `WIKI_USER_AGENT` and `WIKI_ACCESS_TOKEN` (OAuth 2.0 Bearer).
+/// Applies `auth` to a client request. Header validation failures surface as `http.InvalidHeader`.
+priv fn live_apply_auth(move r: http.ClientRequest, auth: LiveAuth) -> http.ClientRequest fails { http.InvalidHeader } {
+    match auth {
+        .Anonymous => r,
+        .Bearer { token } => r.with_bearer(token) ?,
+        .Header { value } => r.with_header("Authorization", value) ?,
+    }
+}
+
+/// Performs one HTTP attempt for `method` (`"GET"` or `"POST"`) against `api_base`,
+/// signing OAuth 1.0a (new nonce and timestamp) or attaching the bearer token when
+/// configured. Returns the status, `Retry-After` header and UTF-8 body without
+/// deciding whether the status or MediaWiki API error is retryable.
+///
+/// GET uses `api_url(api_base, action, params)`; POST uses
+/// `api_url(api_base, action, [])` with `params` form-encoded in the body. In both
+/// cases the signed parameter set is `action`, `format=json`, `formatversion=2`,
+/// and every entry of `params`, so the signature matches the request on the wire.
+priv fn live_send(
+    method: str,
+    api_base: str,
+    user_agent: str,
+    bearer: Option<str>,
+    oauth1: Option<OAuth1Credentials>,
+    action: str,
+    params: Vec<(str, str)>,
+) -> LiveHttpResult needs { http.Client, std.sys.Random, std.sys.Clock } fails { WikiError } {
+    let is_post: bool = method == "POST"
+    let url: str = if is_post { api_url(api_base, action, []) } else { api_url(api_base, action, params) }
+    let auth = live_auth_for(method, api_base, action, params, bearer, oauth1) ?
+    let req = if is_post {
+        let body_bytes = std.bytes.of_str(form_encode_params(params))
+        let request = try {
+            let r = http.ClientRequest.post(url)
+                .with_header("Content-Type", "application/x-www-form-urlencoded") ?
+                .with_header("User-Agent", user_agent) ?
+            live_apply_auth(move r, auth) ?
+        } catch {
+            _ => fail WikiError.ApiError { code: "bad-header", info: "invalid request header" },
+        }
+        request.with_bytes_body(body_bytes)
+    } else {
+        try {
+            let r = http.ClientRequest.get(url).with_header("User-Agent", user_agent) ?
+            live_apply_auth(move r, auth) ?
+        } catch {
+            _ => fail WikiError.ApiError { code: "bad-header", info: "invalid request header" },
+        }
+    }
+    let resp = try {
+        http.Client.execute(req) ?
+    } catch {
+        e => fail WikiError.HttpError { status: 0, body: http.ClientError.describe(e) },
+    }
+    let status: u16 = resp.status
+    let retry_after: Option<str> = resp.header("Retry-After")
+    let body = try {
+        resp.text() ?
+    } catch {
+        e => fail WikiError.HttpError { status: status, body: http.ClientError.describe(e) },
+    }
+    LiveHttpResult { status, retry_after, body }
+}
+
+/// Performs a live request with retries, backoff, `Retry-After`, and optional `maxlag`.
+///
+/// A fresh request object (and, for OAuth 1.0a, a fresh nonce and timestamp) is
+/// built for every attempt. `maxlag_params` adds `maxlag` to the effective params
+/// when `maxlag_seconds > 0`. Retries happen, up to `max_retries` times after the
+/// first attempt, on:
+/// - HTTP non-2xx statuses where `is_retryable_status(status)` is true; and
+/// - HTTP 2xx responses whose body carries a MediaWiki API error whose code
+///   passes `should_retry_api_code` (`maxlag` or `ratelimited`).
+///
+/// The sleep before retry `attempt` (1-based) is
+/// `retry_delay_with_after(attempt, retry_base_ms, retry_max_ms, Retry-After)`.
+/// Non-retryable HTTP statuses fail with `WikiError.HttpError` immediately;
+/// transport and header failures also fail immediately. When retries are
+/// exhausted for a retryable HTTP status the final status fails with `HttpError`;
+/// when they are exhausted for a retryable API error the final 2xx body is
+/// returned unchanged so callers can map the MediaWiki error themselves.
+priv fn live_request_retry(
+    method: str,
+    api_base: str,
+    user_agent: str,
+    bearer: Option<str>,
+    oauth1: Option<OAuth1Credentials>,
+    max_retries: u64,
+    retry_base_ms: u64,
+    retry_max_ms: u64,
+    maxlag_seconds: u64,
+    action: str,
+    params: Vec<(str, str)>,
+) -> ApiResponse needs { http.Client, std.sys.Clock, std.sys.Random } fails { WikiError } {
+    let request_params = maxlag_params(params, maxlag_seconds)
+    let attempt: u64 = 0
+    loop (attempt: u64 = attempt) {
+        let result = live_send(method, api_base, user_agent, bearer, oauth1, action, request_params) ?
+        if result.status < 200 || result.status >= 300 {
+            if is_retryable_status(result.status) && attempt < max_retries {
+                let delay = retry_delay_with_after(attempt + 1, retry_base_ms, retry_max_ms, result.retry_after)
+                sleep_ms(delay)
+                continue(attempt + 1)
+            }
+            fail WikiError.HttpError { status: result.status, body: result.body }
+        }
+        match api_error_of(result.body) {
+            .Some(e) => {
+                if should_retry_api_code(e.code) && attempt < max_retries {
+                    let delay = retry_delay_with_after(attempt + 1, retry_base_ms, retry_max_ms, result.retry_after)
+                    sleep_ms(delay)
+                    continue(attempt + 1)
+                }
+            },
+            .None => (),
+        }
+        return ApiResponse { ok: true, body: result.body }
+    }
+}
+
+/// Live layer: hits a real MediaWiki API over HTTP using environment configuration
+/// (see [[config_from_env]] for every recognized `WIKI_*` variable).
+///
+/// Request settings read on each call:
+/// - `WIKI_API_BASE` (default [[DEFAULT_API_BASE]]) and `WIKI_USER_AGENT` (default
+///   [[DEFAULT_USER_AGENT]]); empty values count as unset.
+/// - Authentication precedence: if all four `WIKI_OAUTH1_CONSUMER_KEY`,
+///   `WIKI_OAUTH1_CONSUMER_SECRET`, `WIKI_OAUTH1_ACCESS_TOKEN`, and
+///   `WIKI_OAUTH1_ACCESS_TOKEN_SECRET` are non-empty, every GET and POST is signed
+///   with OAuth 1.0a (`Authorization: OAuth ...`) using a fresh random nonce and
+///   wall-clock timestamp per attempt. If only some of the four are set the
+///   request fails `WikiError.ApiError { code: "bad-oauth1-config", ... }`. If none
+///   are set, `WIKI_ACCESS_TOKEN` is sent as `Authorization: Bearer` when non-empty;
+///   otherwise requests are anonymous.
+/// - Retries: `WIKI_MAX_RETRIES` (default 2; 0 disables), `WIKI_RETRY_BASE_MS`
+///   (default 500), `WIKI_RETRY_MAX_MS` (default 30000), and `WIKI_MAXLAG`
+///   (default 0 = disabled; when > 0, `maxlag=<seconds>` is appended to requests).
+///   Invalid or empty numbers fall back to their defaults. See [[live_request_retry]]
+///   for the retry rules (HTTP 408/429/500/502/503/504 and MediaWiki `maxlag`/`ratelimited`).
+/// - Throttling: `WIKI_MIN_INTERVAL_MS` (default 0 = off) sleeps that many
+///   milliseconds before every request, guaranteeing at least that spacing
+///   between request starts. For a shared sliding limiter use `Wiki.Throttled`.
+///   `WIKI_LOG` is parsed by the shared config but ignored by this layer; use
+///   `Wiki.LiveConfig` when you want config-driven logging.
 /// Provide `http.Client.Live` (and a TLS backend such as `tls.awslc`) when you use this layer.
-pub layer Wiki.Live: Wiki needs { http.Client, std.sys.Env } fails { WikiError } {
+/// This layer performs real network I/O and is not exercised by the offline unit
+/// tests; provide `Wiki.Fake` in tests instead.
+pub layer Wiki.Live: Wiki needs { http.Client, std.sys.Env, std.sys.Clock, std.sys.Random } fails { WikiError } {
     fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
-        let base = env_non_empty("WIKI_API_BASE") ?? DEFAULT_API_BASE
-        let user_agent = env_non_empty("WIKI_USER_AGENT") ?? DEFAULT_USER_AGENT
-        let token = env_non_empty("WIKI_ACCESS_TOKEN")
-        live_request(base, user_agent, token, action, params) ?
+        let config = config_from_env()
+        if config.oauth1_incomplete {
+            fail WikiError.ApiError { code: "bad-oauth1-config", info: "set all four WIKI_OAUTH1_* variables or none" }
+        }
+        sleep_ms(config.min_interval_ms)
+        live_request_retry(
+            "GET",
+            config.api_base,
+            config.user_agent,
+            config.access_token,
+            config.oauth1,
+            config.max_retries,
+            config.retry_base_ms,
+            config.retry_max_ms,
+            config.maxlag_seconds,
+            action,
+            params,
+        ) ?
     }
 
     fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
-        let base = env_non_empty("WIKI_API_BASE") ?? DEFAULT_API_BASE
-        let user_agent = env_non_empty("WIKI_USER_AGENT") ?? DEFAULT_USER_AGENT
-        let token = env_non_empty("WIKI_ACCESS_TOKEN")
-        live_request_post(base, user_agent, token, action, params) ?
+        let config = config_from_env()
+        if config.oauth1_incomplete {
+            fail WikiError.ApiError { code: "bad-oauth1-config", info: "set all four WIKI_OAUTH1_* variables or none" }
+        }
+        sleep_ms(config.min_interval_ms)
+        live_request_retry(
+            "POST",
+            config.api_base,
+            config.user_agent,
+            config.access_token,
+            config.oauth1,
+            config.max_retries,
+            config.retry_base_ms,
+            config.retry_max_ms,
+            config.maxlag_seconds,
+            action,
+            params,
+        ) ?
+    }
+}
+
+/// Live layer driven by an explicit [[WikiConfig]] instead of environment variables.
+///
+/// Uses `config.api_base`, `config.user_agent`, `config.oauth1` (preferred when
+/// `Some`), otherwise `config.access_token` as bearer, otherwise anonymous;
+/// `config.maxlag_seconds`, `config.max_retries`, `config.retry_base_ms`, and
+/// `config.retry_max_ms` feed the same retry/backoff path as `Wiki.Live`.
+/// `config.min_interval_ms` sleeps that many milliseconds before every request
+/// (fixed spacing; use `Wiki.Throttled` for a shared sliding limiter).
+/// If `config.oauth1_incomplete` is true it fails
+/// `WikiError.ApiError { code: "bad-oauth1-config", ... }`.
+///
+/// When logging is enabled by `config.log_level` (see [[log_request]]), each
+/// GET/POST entry logs `"[info] METHOD action"` to `std.sys.Stdio.eprintln`
+/// before the request runs. This layer never reads `std.sys.Env`.
+pub layer Wiki.LiveConfig(move config: WikiConfig): Wiki needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { WikiError } {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if config.oauth1_incomplete {
+            fail WikiError.ApiError { code: "bad-oauth1-config", info: "set all four WIKI_OAUTH1_* variables or none" }
+        }
+        match log_request(config, "GET", action) {
+            .Some(line) => std.sys.Stdio.eprintln(line),
+            .None => (),
+        }
+        sleep_ms(config.min_interval_ms)
+        live_request_retry(
+            "GET",
+            config.api_base,
+            config.user_agent,
+            config.access_token,
+            config.oauth1,
+            config.max_retries,
+            config.retry_base_ms,
+            config.retry_max_ms,
+            config.maxlag_seconds,
+            action,
+            params,
+        ) ?
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if config.oauth1_incomplete {
+            fail WikiError.ApiError { code: "bad-oauth1-config", info: "set all four WIKI_OAUTH1_* variables or none" }
+        }
+        match log_request(config, "POST", action) {
+            .Some(line) => std.sys.Stdio.eprintln(line),
+            .None => (),
+        }
+        sleep_ms(config.min_interval_ms)
+        live_request_retry(
+            "POST",
+            config.api_base,
+            config.user_agent,
+            config.access_token,
+            config.oauth1,
+            config.max_retries,
+            config.retry_base_ms,
+            config.retry_max_ms,
+            config.maxlag_seconds,
+            action,
+            params,
+        ) ?
     }
 }
 
 /// Live layer configured at provide time instead of from environment variables.
 /// `bearer` is an optional OAuth 2.0 access token (sent as `Authorization: Bearer`).
 /// An empty token (`Some("")`) is treated like `None` and no Authorization header is sent.
+/// One-shot: no retries, backoff, maxlag, OAuth 1.0a signing, or logging; use
+/// `Wiki.Live` or `Wiki.LiveConfig` for those.
 /// Useful when config is explicit or when a layer should not touch `std.sys.Env`.
 pub layer Wiki.LiveAt(move api_base: str, move user_agent: str, move bearer: Option<str>): Wiki needs { http.Client } fails { WikiError } {
     fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
@@ -160,7 +451,7 @@ pub layer Wiki.Fake: Wiki {
                         body: r#"{"query":{"tokens":{"csrftoken":"test-csrf-token"}}}"#,
                     }
                 }
-                if token_type == "patrol" || token_type == "watch" || token_type == "rollback" {
+                if token_type == "patrol" || token_type == "watch" || token_type == "rollback" || token_type == "authmanagerinfo" {
                     return ApiResponse {
                         ok: true,
                         body: "{\"query\":{\"tokens\":{\"${token_type}token\":\"test-${token_type}-token\"}}}",
@@ -175,7 +466,7 @@ pub layer Wiki.Fake: Wiki {
             // default: page content
             return ApiResponse {
                 ok: true,
-                body: r#"{"query":{"pages":[{"pageid":1,"title":"Main Page","revisions":[{"revid":42,"user":"Example","timestamp":"2024-01-01T00:00:00Z","comment":"","slots":{"main":{"content":"Hello world"}}}]}}}"#,
+                body: r#"{"query":{"pages":[{"pageid":1,"title":"Main Page","revisions":[{"revid":42,"user":"Example","timestamp":"2024-01-01T00:00:00Z","comment":"","slots":{"main":{"content":"Hello world"}}}]}]}}"#,
             }
         }
         if action == "edit" {

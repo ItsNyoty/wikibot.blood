@@ -77,6 +77,45 @@ layer Wiki.FilesFake: Wiki {
     }
 
     fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "imagerotate" {
+            let token = param_value(params, "token") ?? ""
+            if token != "csrf-tok" {
+                fail WikiError.ApiError { code: "badtoken", info: "Invalid CSRF token." }
+            }
+            let title = param_value(params, "titles") ?? ""
+            let rotation = param_value(params, "rotation") ?? ""
+            if rotation != "90" && rotation != "180" && rotation != "270" {
+                fail WikiError.ApiError { code: "bad-rotation-param", info: "rotation was $rotation" }
+            }
+            if title.contains("Example") && param_value(params, "tags").is_some() {
+                fail WikiError.ApiError { code: "unexpected-tags", info: "empty tags must be omitted" }
+            }
+            if title.contains("Tags") && param_value(params, "tags") != .Some("bot|cleanup") {
+                fail WikiError.ApiError { code: "missing-tags", info: "tags param missing or wrong" }
+            }
+            if title.contains("FailRotate") {
+                return ApiResponse {
+                    ok: true,
+                    body: "{\"imagerotate\":[{\"title\":\"${title}\",\"result\":\"Failure\"}]}",
+                }
+            }
+            if title.contains("EmptyRotate") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"imagerotate":[]}"#,
+                }
+            }
+            if title.contains("NoRotate") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"batchcomplete":true}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: "{\"imagerotate\":[{\"title\":\"${title}\",\"result\":\"Success\"}]}",
+            }
+        }
         if action != "upload" {
             fail WikiError.ApiError { code: "no-fixture", info: "files fake has no POST fixture for $action" }
         }
@@ -88,14 +127,7 @@ layer Wiki.FilesFake: Wiki {
             }
         }
         let filename = param_value(params, "filename") ?? ""
-        let url = param_value(params, "url") ?? ""
         let comment = param_value(params, "comment") ?? ""
-        if filename.is_empty() || !url.starts_with("https://") || comment.is_empty() {
-            return ApiResponse {
-                ok: true,
-                body: r#"{"error":{"code":"bad-upload-params","info":"filename, url and comment are required"}}"#,
-            }
-        }
         match param_value(params, "ignorewarnings") {
             .Some(v) => {
                 if v != "1" {
@@ -108,11 +140,197 @@ layer Wiki.FilesFake: Wiki {
             .None => (),
         }
         let ignore = has_param(params, "ignorewarnings", "1")
+        // Commit path: stashed/chunked uploads send `filekey` instead of `url`.
+        match param_value(params, "filekey") {
+            .Some(filekey) => {
+                if filekey.is_empty() || filename.is_empty() || comment.is_empty() {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"error":{"code":"bad-upload-params","info":"filename, filekey and comment are required"}}"#,
+                    }
+                }
+                if filename.contains("Chunked") && filekey != "chunk-key-final" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"error":{"code":"bad-filekey","info":"filekey mismatch"}}"#,
+                    }
+                }
+                if filename.contains("Warn") && !ignore {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"upload":{"result":"Warning","warnings":{"fileexists":"Example.jpg"}}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: "{\"upload\":{\"result\":\"Success\",\"filename\":\"${filename}\"}}",
+                }
+            },
+            .None => (),
+        }
+        let url = param_value(params, "url") ?? ""
+        if filename.is_empty() || !url.starts_with("https://") || comment.is_empty() {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"bad-upload-params","info":"filename, url and comment are required"}}"#,
+            }
+        }
         if filename.contains("Warn") && !ignore {
             return ApiResponse {
                 ok: true,
                 body: r#"{"upload":{"result":"Warning","warnings":{"fileexists":"Example.jpg"}}}"#,
             }
+        }
+        return ApiResponse {
+            ok: true,
+            body: "{\"upload\":{\"result\":\"Success\",\"filename\":\"${filename}\"}}",
+        }
+    }
+}
+
+/// A fake `Upload` layer for multipart uploads. Validates the CSRF token,
+/// filename agreement, file part name, expected raw bytes and action-specific
+/// fields (`stash`, `filekey`, `offset`, `filesize`, `ignorewarnings`), and
+/// returns canned MediaWiki upload JSON. Filenames pick the scenario:
+/// `Warn` (Warning unless `ignorewarnings=1`), `Stash`, `ChunkWarn`, `Chunked`,
+/// `NoKey`, `NoUpload`, `Bytes`, and the default direct-upload path.
+layer Upload.FilesTestFake: Upload {
+    fn post_multipart(action: str, fields: Vec<(str, str)>, file_field: str, filename: str, data: Vec<u8>) -> ApiResponse fails { WikiError } {
+        if action != "upload" {
+            fail WikiError.ApiError { code: "no-fixture", info: "no multipart fixture for $action" }
+        }
+        let token = param_value(fields, "token") ?? ""
+        if token != "csrf-tok" {
+            fail WikiError.ApiError { code: "bad-token", info: "multipart token missing or wrong" }
+        }
+        let field_filename = param_value(fields, "filename") ?? ""
+        if field_filename != filename {
+            fail WikiError.ApiError { code: "bad-multipart", info: "field filename does not match file part filename" }
+        }
+        if filename.contains("NoUpload") {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"batchcomplete":true}"#,
+            }
+        }
+        if filename.contains("Warn") && !has_param(fields, "ignorewarnings", "1") {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"upload":{"result":"Warning","warnings":{"fileexists":"Warn"}}}"#,
+            }
+        }
+        if filename.contains("Stash") {
+            if !has_param(fields, "stash", "1") {
+                fail WikiError.ApiError { code: "missing-stash", info: "stash=1 required" }
+            }
+            if file_field != "file" {
+                fail WikiError.ApiError { code: "bad-file-field", info: "stash file field was $file_field" }
+            }
+            if !std.bytes.eq(data, "STASHBYTES") {
+                fail WikiError.ApiError { code: "bad-bytes", info: "stash bytes mismatch" }
+            }
+            if filename.contains("StashEmpty") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"upload":{"result":"Success","offset":7}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"upload":{"result":"Success","filename":"File:Stash.png","filekey":"stash-key-1","offset":0}}"#,
+            }
+        }
+        if filename.contains("ChunkWarn") {
+            if file_field != "chunk" {
+                fail WikiError.ApiError { code: "bad-file-field", info: "chunk file field was $file_field" }
+            }
+            if !has_param(fields, "ignorewarnings", "1") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"upload":{"result":"Warning","warnings":{"fileexists":"ChunkWarn"}}}"#,
+                }
+            }
+            let warn_offset = param_value(fields, "offset") ?? ""
+            let warn_next = if warn_offset == "0" { "2" } else { "6" }
+            let warn_result = if warn_offset == "4" { "Success" } else { "Continue" }
+            return ApiResponse {
+                ok: true,
+                body: "{\"upload\":{\"result\":\"${warn_result}\",\"filename\":\"File:ChunkWarn.png\",\"filekey\":\"chunk-warn-key\",\"offset\":${warn_next}}}",
+            }
+        }
+        if filename.contains("NoKey") {
+            if file_field != "chunk" {
+                fail WikiError.ApiError { code: "bad-file-field", info: "chunk file field was $file_field" }
+            }
+            let offset = param_value(fields, "offset") ?? ""
+            if offset != "0" || !has_param(fields, "stash", "1") || !std.bytes.eq(data, "ab") {
+                fail WikiError.ApiError { code: "bad-chunk", info: "NoKey first chunk must be offset 0, stash=1, bytes ab" }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"upload":{"result":"Success","filename":"File:NoKey.png","offset":2}}"#,
+            }
+        }
+        if filename.contains("Chunked") || filename.contains("Chunk") {
+            if file_field != "chunk" {
+                fail WikiError.ApiError { code: "bad-file-field", info: "chunk file field was $file_field" }
+            }
+            if param_value(fields, "filesize") != .Some("6") {
+                fail WikiError.ApiError { code: "bad-filesize", info: "filesize must be 6" }
+            }
+            let offset = param_value(fields, "offset") ?? ""
+            if offset == "0" {
+                if !has_param(fields, "stash", "1") || param_value(fields, "filekey").is_some() {
+                    fail WikiError.ApiError { code: "bad-chunk", info: "first chunk needs stash=1 and no filekey" }
+                }
+                if !std.bytes.eq(data, "ab") {
+                    fail WikiError.ApiError { code: "bad-bytes", info: "first chunk bytes must be ab" }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"upload":{"result":"Continue","filename":"File:Chunked.png","filekey":"chunk-key-1","offset":2}}"#,
+                }
+            }
+            if offset == "2" {
+                if !has_param(fields, "filekey", "chunk-key-1") || has_param(fields, "stash", "1") {
+                    fail WikiError.ApiError { code: "bad-chunk", info: "second chunk needs filekey=chunk-key-1 and no stash" }
+                }
+                if !std.bytes.eq(data, "cd") {
+                    fail WikiError.ApiError { code: "bad-bytes", info: "second chunk bytes must be cd" }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"upload":{"result":"Continue","filename":"File:Chunked.png","filekey":"chunk-key-1","offset":4}}"#,
+                }
+            }
+            if offset == "4" {
+                if !has_param(fields, "filekey", "chunk-key-1") || has_param(fields, "stash", "1") {
+                    fail WikiError.ApiError { code: "bad-chunk", info: "third chunk needs filekey=chunk-key-1 and no stash" }
+                }
+                if !std.bytes.eq(data, "ef") {
+                    fail WikiError.ApiError { code: "bad-bytes", info: "third chunk bytes must be ef" }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"upload":{"result":"Success","filename":"File:Chunked.png","filekey":"chunk-key-final","offset":6}}"#,
+                }
+            }
+            fail WikiError.ApiError { code: "bad-offset", info: "unexpected chunk offset $offset" }
+        }
+        if file_field != "file" {
+            fail WikiError.ApiError { code: "bad-file-field", info: "direct upload file field was $file_field" }
+        }
+        if filename.contains("Bytes") {
+            if !std.bytes.eq(data, "RAWBYTES") {
+                fail WikiError.ApiError { code: "bad-bytes", info: "direct upload bytes mismatch" }
+            }
+            if param_value(fields, "ignorewarnings").is_some() {
+                fail WikiError.ApiError { code: "unexpected-ignorewarnings", info: "ignorewarnings must be omitted when false" }
+            }
+        }
+        let comment = param_value(fields, "comment") ?? ""
+        if comment.is_empty() {
+            fail WikiError.ApiError { code: "missing-comment", info: "comment required" }
         }
         return ApiResponse {
             ok: true,
@@ -134,6 +352,10 @@ fn files_probe_error(title: str) -> str needs { Wiki } {
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
@@ -153,6 +375,148 @@ fn files_upload_error(filename: str, ignore_warnings: bool) -> str needs { Wiki 
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Error label for `upload_file` (or "ok"), exhaustive catch over all variants.
+fn files_upload_file_error(filename: str, data: Vec<u8>, ignore_warnings: bool) -> str needs { Wiki, Upload } {
+    try {
+        let _ = upload_file(filename, data, "Direct upload", ignore_warnings) ?
+        "ok"
+    } catch {
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.ApiError { code, .. } => code,
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Error label for `stash_upload` (or "ok"), exhaustive catch over all variants.
+fn files_stash_error(filename: str, data: Vec<u8>, ignore_warnings: bool) -> str needs { Wiki, Upload } {
+    try {
+        let _ = stash_upload(filename, data, ignore_warnings) ?
+        "ok"
+    } catch {
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.ApiError { code, .. } => code,
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Error label for `upload_chunk` (or "ok"), exhaustive catch over all variants.
+fn files_chunk_error(filename: str, filekey: str, offset: u64, file_size: u64, data: Vec<u8>, ignore_warnings: bool) -> str needs { Wiki, Upload } {
+    try {
+        let _ = upload_chunk(filename, filekey, offset, file_size, data, ignore_warnings) ?
+        "ok"
+    } catch {
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.ApiError { code, .. } => code,
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Error label for `commit_stashed_upload` (or "ok"), exhaustive catch.
+fn files_commit_error(filekey: str, filename: str, comment: str, ignore_warnings: bool) -> str needs { Wiki } {
+    try {
+        let _ = commit_stashed_upload(filekey, filename, comment, ignore_warnings) ?
+        "ok"
+    } catch {
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.ApiError { code, .. } => code,
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Error label for `upload_file_chunked` (or "ok"), exhaustive catch.
+fn files_chunked_error(filename: str, data: Vec<u8>, comment: str, chunk_size: u64, ignore_warnings: bool) -> str needs { Wiki, Upload } {
+    try {
+        let _ = upload_file_chunked(filename, data, comment, chunk_size, ignore_warnings) ?
+        "ok"
+    } catch {
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.ApiError { code, .. } => code,
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Error label for `rotate_file` (or "ok"), exhaustive catch over all variants.
+fn files_rotate_error(title: str, rotation: u64, tags: str) -> str needs { Wiki } {
+    try {
+        let _ = rotate_file(title, rotation, tags) ?
+        "ok"
+    } catch {
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.ApiError { code, .. } => code,
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
@@ -283,5 +647,129 @@ test "files: errors map through exhaustive WikiError catch" {
         assert files_probe_error("File:BadJson.png") == "badjson"
         assert files_probe_error("File:Example.jpg") == "ok-exists"
         assert files_probe_error("File:Missing.png") == "ok-missing"
+    }
+}
+
+test "files: StashUpload.new returns an empty placeholder" {
+    let stashed = StashUpload.new()
+    assert stashed == StashUpload { filekey: "", offset: 0, filename: "", result: "" }
+}
+
+test "files: upload_file sends multipart fields, token and raw bytes" {
+    provide { Wiki.FilesFake, Upload.FilesTestFake } {
+        let name = upload_file("File:Bytes.png", std.bytes.of_str("RAWBYTES"), "Direct upload", false) ?
+        assert name == "File:Bytes.png"
+    }
+}
+
+test "files: upload_file Warning fails unless ignore_warnings" {
+    provide { Wiki.FilesFake, Upload.FilesTestFake } {
+        let data = std.bytes.of_str("WARNBYTES")
+        assert files_upload_file_error("File:Warn.png", data, false) == "upload-failed"
+        let name = upload_file("File:Warn.png", data, "Overwrite with warnings ignored", true) ?
+        assert name == "File:Warn.png"
+        assert files_upload_file_error("File:NoUpload.png", data, false) == "no-upload-result"
+    }
+}
+
+test "files: overwrite_file passes ignorewarnings=1" {
+    provide { Wiki.FilesFake, Upload.FilesTestFake } {
+        let name = overwrite_file("File:Warn.png", std.bytes.of_str("NEW"), "Overwrite") ?
+        assert name == "File:Warn.png"
+    }
+}
+
+test "files: stash_upload returns filekey, offset and filename" {
+    provide { Wiki.FilesFake, Upload.FilesTestFake } {
+        let stashed = stash_upload("File:Stash.png", std.bytes.of_str("STASHBYTES"), false) ?
+        assert stashed == StashUpload {
+            filekey: "stash-key-1",
+            offset: 0,
+            filename: "File:Stash.png",
+            result: "Success",
+        }
+        assert files_stash_error("File:Warn.png", std.bytes.of_str("x"), false) == "upload-failed"
+        let empty = stash_upload("File:StashEmpty.png", std.bytes.of_str("STASHBYTES"), false) ?
+        assert empty.filekey == ""
+        assert empty.filename == "File:StashEmpty.png"
+        assert empty.offset == 7
+        assert empty.result == "Success"
+    }
+}
+
+test "files: upload_chunk accepts Continue chunks and passes filekey" {
+    provide { Wiki.FilesFake, Upload.FilesTestFake } {
+        let first = upload_chunk("File:Chunked.png", "", 0, 6, std.bytes.of_str("ab"), false) ?
+        assert first.filekey == "chunk-key-1"
+        assert first.offset == 2
+        assert first.filename == "File:Chunked.png"
+        assert first.result == "Continue"
+        let second = upload_chunk("File:Chunked.png", "chunk-key-1", 2, 6, std.bytes.of_str("cd"), false) ?
+        assert second.filekey == "chunk-key-1"
+        assert second.offset == 4
+        assert second.filename == "File:Chunked.png"
+        assert second.result == "Continue"
+        let last = upload_chunk("File:Chunked.png", "chunk-key-1", 4, 6, std.bytes.of_str("ef"), false) ?
+        assert last.filekey == "chunk-key-final"
+        assert last.offset == 6
+        assert last.result == "Success"
+        assert files_chunk_error("File:ChunkWarn.png", "", 0, 6, std.bytes.of_str("ab"), false) == "upload-failed"
+        let ignored = upload_chunk("File:ChunkWarn.png", "", 0, 6, std.bytes.of_str("ab"), true) ?
+        assert ignored.result == "Continue"
+        assert ignored.filekey == "chunk-warn-key"
+    }
+}
+
+test "files: upload_file_chunked sends Continue chunks, uses final filekey, then commits" {
+    provide { Wiki.FilesFake, Upload.FilesTestFake } {
+        let name = upload_file_chunked("File:Chunked.png", std.bytes.of_str("abcdef"), "Chunked upload", 2, false) ?
+        assert name == "File:Chunked.png"
+        let ignored = upload_file_chunked("File:ChunkWarn.png", std.bytes.of_str("abcdef"), "Chunked overwrite", 2, true) ?
+        assert ignored == "File:ChunkWarn.png"
+        let warned = files_chunked_error("File:ChunkWarn.png", std.bytes.of_str("abcdef"), "Chunked overwrite", 2, false)
+        assert warned == "upload-failed"
+    }
+}
+
+test "files: upload_file_chunked uses direct upload for small data" {
+    provide { Wiki.FilesFake, Upload.FilesTestFake } {
+        let name = upload_file_chunked("File:Small.png", std.bytes.of_str("hello"), "Small upload", 10, false) ?
+        assert name == "File:Small.png"
+    }
+}
+
+test "files: upload_file_chunked validates chunk_size and filekey" {
+    provide { Wiki.FilesFake, Upload.FilesTestFake } {
+        let data = std.bytes.of_str("abcd")
+        assert files_chunked_error("File:Small.png", data, "Bad size", 0, false) == "bad-chunk-size"
+        assert files_chunked_error("File:NoKey.png", data, "No key", 2, false) == "no-filekey"
+    }
+}
+
+test "files: commit_stashed_upload sends filekey, comment, token and ignorewarnings" {
+    provide { Wiki.FilesFake, Upload.FilesTestFake } {
+        let name = commit_stashed_upload("chunk-key-final", "File:Chunked.png", "Chunked upload", false) ?
+        assert name == "File:Chunked.png"
+        assert files_commit_error("chunk-key-1", "File:Warn.png", "Commit warn", false) == "upload-failed"
+        let ignored = commit_stashed_upload("chunk-key-1", "File:Warn.png", "Commit warn", true) ?
+        assert ignored == "File:Warn.png"
+    }
+}
+
+test "files: rotate_file succeeds and sends token with optional tags" {
+    provide { Wiki.FilesFake } {
+        assert rotate_file("File:Example.png", 90, "") ?
+        assert rotate_file("File:Example.png", 180, "") ?
+        assert rotate_file("File:Tags.png", 270, "bot|cleanup") ?
+    }
+}
+
+test "files: rotate_file validates rotation and maps failures" {
+    provide { Wiki.FilesFake } {
+        assert files_rotate_error("File:Example.png", 45, "") == "bad-rotation"
+        assert files_rotate_error("File:Example.png", 0, "") == "bad-rotation"
+        assert files_rotate_error("File:FailRotate.png", 90, "") == "rotate-failed"
+        assert files_rotate_error("File:NoRotate.png", 90, "") == "no-rotate-result"
+        assert files_rotate_error("File:EmptyRotate.png", 90, "") == "no-rotate-result"
     }
 }

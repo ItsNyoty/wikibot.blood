@@ -4,7 +4,7 @@
 
 A MediaWiki client framework for [Blood](https://github.com/anomalyco/blood), inspired by [pywikibot](https://www.mediawiki.org/wiki/Pywikibot).
 
-Read, create and edit pages on any MediaWiki site â€” Wikipedia, Wiktionary, Wikimedia Commons, or your own wiki â€” with a fake layer so you can test without a real wiki or an account.
+Read, create and edit pages on any MediaWiki site — Wikipedia, Wiktionary, Wikimedia Commons, or your own wiki — with a fake layer so you can test without a real wiki or an account.
 
 Blood is early pre-alpha (no backward compatibility before 1.0). Use `wikibot.blood` for learning, experiments and personal bots.
 
@@ -34,15 +34,19 @@ Pywikibot is powerful but has a steep learning curve: you juggle `Site`, `Page`,
 | Log in with a 2FA code | `wikibot.blood.login_2fa(.User { username, password }, "123456")` |
 | Check who is logged in / whether blocked | `wikibot.blood.user_info()`, `wikibot.blood.is_logged_in()`, `wikibot.blood.require_login()` |
 | Keep login cookies across requests | `wikibot.blood.new_cookie_jar()` + `provide { http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.Client.Live, tls.awslc.Sys, tls.awslc.Live }` |
+| Re-login automatically on an expired session | `wikibot.blood.Wiki.AutoRelogin(method)` forwarding layer (needs an inner `Wiki` layer and a cookie jar) |
 | Use an OAuth 2.0 bearer token | set `WIKI_ACCESS_TOKEN` (or `wikibot.blood.oauth2_header(token)`) |
-| Build an OAuth 1.0a `Authorization` header | `wikibot.blood.oauth1_header(method, url, params, credentials, nonce, timestamp)` |
-| Fetch tokens | `wikibot.blood.token(kind)` or `wikibot.blood.patrol_token()`, `watch_token()`, `rollback_token()`, `delete_token()`, `move_token()`, `import_token()` (the last three return the csrf token) |
+| Use OAuth 1.0a in `Wiki.Live` | set all four `WIKI_OAUTH1_*` variables (consumer key/secret, access token/secret); requests are signed automatically and OAuth 1.0a takes precedence over `WIKI_ACCESS_TOKEN` |
+| Build an OAuth 1.0a `Authorization` header yourself | `wikibot.blood.oauth1_header(method, url, params, credentials, nonce, timestamp)`, `wikibot.blood.oauth1_signed_header(...)` |
+| Fetch tokens | `wikibot.blood.token(kind)` or `wikibot.blood.patrol_token()`, `wikibot.blood.watch_token()`, `wikibot.blood.rollback_token()`, `wikibot.blood.authmanagerinfo_token()`, `wikibot.blood.delete_token()`, `wikibot.blood.move_token()`, `wikibot.blood.import_token()` (the last three return the csrf token) |
+| Configure endpoint, auth, retries, maxlag, throttling and logging | `wikibot.blood.WikiConfig.new()`, `wikibot.blood.config_from_pairs(pairs)`, `wikibot.blood.config_from_env()`, `wikibot.blood.Wiki.LiveConfig(config)` |
+| Throttle requests with a shared limiter | `wikibot.blood.new_rate_limiter(min_interval_ms)` + `wikibot.blood.Wiki.Throttled(limiter)` layer |
 | Inspect a site | `wikibot.blood.site_info()` |
-| Delete / undelete / move / protect a page | `wikibot.blood.delete_page`, `undelete_page`, `move_page`, `rename`, `protect_page`, `unprotect_page` |
+| Delete / undelete / move / protect a page | `wikibot.blood.delete_page`, `wikibot.blood.undelete_page`, `wikibot.blood.move_page`, `wikibot.blood.rename`, `wikibot.blood.protect_page`, `wikibot.blood.unprotect_page` |
 | Patrol a revision / purge a page | `wikibot.blood.patrol_page(revid)`, `wikibot.blood.purge_page(title)` |
 | Look up, block or unblock a user | `wikibot.blood.user_details(name)`, `wikibot.blood.block_user(...)`, `wikibot.blood.unblock_user(...)` |
 | Manage your watchlist | `wikibot.blood.watch_page(title)`, `wikibot.blood.unwatch_page(title)`, `wikibot.blood.watchlist(limit)` |
-| Parse links, categories, templates, parameters, sections | `wikibot.blood.parse_links(text)`, `parse_categories(text)`, `parse_templates(text)`, `parse_parameters(text)`, `parse_sections(text)` |
+| Parse links, categories, templates, parameters, sections | `wikibot.blood.parse_links(text)`, `wikibot.blood.parse_categories(text)`, `wikibot.blood.parse_templates(text)`, `wikibot.blood.parse_parameters(text)`, `wikibot.blood.parse_sections(text)` |
 | Extract or replace a section | `wikibot.blood.extract_section(text, heading)`, `wikibot.blood.replace_section(text, heading, new_body)` |
 | Substitute template parameters | `wikibot.blood.substitute(text, params)` |
 | Apply cosmetic changes or diff lines | `wikibot.blood.cosmetic_changes(text)`, `wikibot.blood.line_diff(old_text, new_text)` |
@@ -50,11 +54,18 @@ Pywikibot is powerful but has a steep learning curve: you juggle `Site`, `Page`,
 | List a file's upload history | `wikibot.blood.file_history("File:Example.jpg", 10)` |
 | Get a file's direct URL | `wikibot.blood.file_url("File:Example.jpg")` |
 | Upload a file from a URL | `wikibot.blood.upload_from_url("File:Example.jpg", source_url, "comment", false)` |
+| Upload local bytes / overwrite a file | `wikibot.blood.upload_file(filename, data, comment, false)`, `wikibot.blood.overwrite_file(filename, data, comment)` |
+| Stash, chunk or commit a large upload | `wikibot.blood.stash_upload(...)`, `wikibot.blood.upload_chunk(...)`, `wikibot.blood.commit_stashed_upload(...)`, `wikibot.blood.upload_file_chunked(...)` |
+| Rotate a file | `wikibot.blood.rotate_file(title, 90, "")` (MediaWiki `action=imagerotate`, disabled on Wikimedia wikis) |
 | List pages using a file | `wikibot.blood.file_usage("File:Example.jpg", 10)` |
-| Read Wikidata labels / descriptions / aliases / sitelinks | `wikibot.blood.wd_labels("Q42")`, `wd_descriptions("Q42")`, `wd_aliases("Q42")`, `wd_sitelinks("Q42")` |
+| Read Wikidata labels / descriptions / aliases / sitelinks | `wikibot.blood.wd_labels("Q42")`, `wikibot.blood.wd_descriptions("Q42")`, `wikibot.blood.wd_aliases("Q42")`, `wikibot.blood.wd_sitelinks("Q42")` |
+| Read a Wikidata item / property | `wikibot.blood.wd_item("Q42")`, `wikibot.blood.wd_property("P31")` |
 | Set a Wikidata label / description | `wikibot.blood.wd_set_label("Q42", "en", "Douglas Adams")`, `wikibot.blood.wd_set_description("Q42", "en", "English writer and humorist")` |
-| Compute retry delays / check retryable HTTP status | `wikibot.blood.retry_delay_ms(attempt, base_ms, max_ms)`, `wikibot.blood.retry_plan(attempts, base_ms, max_ms)`, `wikibot.blood.is_retryable_status(429)` |
-| Parse `Retry-After` / check replication lag | `wikibot.blood.retry_after_seconds("5")`, `wikibot.blood.maxlag_ok(lag, 5)` |
+| Read or change Wikidata claims, qualifiers, references and ranks | `wikibot.blood.wd_get_claims`, `wikibot.blood.wd_add_claim`, `wikibot.blood.wd_remove_claim`, `wikibot.blood.wd_set_claim_value`, `wikibot.blood.wd_add_qualifier`, `wikibot.blood.wd_set_qualifier`, `wikibot.blood.wd_remove_qualifier`, `wikibot.blood.wd_add_reference`, `wikibot.blood.wd_set_reference`, `wikibot.blood.wd_remove_reference`, `wikibot.blood.wd_set_claim_rank` |
+| Read Wikidata lexemes, forms and senses | `wikibot.blood.wd_lexeme(id)`, `wikibot.blood.wd_form(id)`, `wikibot.blood.wd_sense(id)`, `wikibot.blood.wd_lexeme_lemmas(id)` |
+| Look up OAuth grants (scopes) | `wikibot.blood.oauth_grants()`, `wikibot.blood.oauth_grant(name)`, `wikibot.blood.oauth_grant_by_id(id)`, `wikibot.blood.oauth_grant_risk(name)`, `wikibot.blood.oauth_grant_count()` (see [OAUTH_GRANTS.md](OAUTH_GRANTS.md)) |
+| Compute retry delays / check retryable HTTP status or API codes | `wikibot.blood.retry_delay_ms(attempt, base_ms, max_ms)`, `wikibot.blood.retry_plan(attempts, base_ms, max_ms)`, `wikibot.blood.is_retryable_status(429)`, `wikibot.blood.should_retry_api_code("maxlag")` |
+| Parse `Retry-After` / compute delay with `Retry-After` / check replication lag | `wikibot.blood.retry_after_seconds("5")`, `wikibot.blood.retry_delay_with_after(...)`, `wikibot.blood.maxlag_ok(lag, 5)`, `wikibot.blood.maxlag_params(params, 5)` |
 | Target a wiki family (Wikipedia, Wikidata, Commons, Meta) | `wikibot.blood.wikipedia("en")`, `wikibot.blood.wikidata()`, `wikibot.blood.commons()`, `wikibot.blood.metawiki()` + `wikibot.blood.Wiki.LiveAt(site.api_base, ua, token)` |
 | Derive an API endpoint from a page URL | `wikibot.blood.api_base_from_page_url("https://test.wikipedia.org/wiki/Main_Page")` |
 | Hash text / detect near-duplicates | `wikibot.blood.fnv1a64(text)`, `wikibot.blood.simhash64(text)`, `wikibot.blood.hamming_distance(a, b)`, `wikibot.blood.is_near_duplicate(a, b, max_distance)` |
@@ -64,11 +75,11 @@ Pywikibot is powerful but has a steep learning curve: you juggle `Site`, `Page`,
 | Run a SPARQL SELECT query | `provide { wikibot.blood.Sparql.Live("https://query.wikidata.org/sparql") }` + `wikibot.blood.sparql_select(query)` |
 | Test without a wiki | `provide { wikibot.blood.Wiki.Fake }` + a canned response |
 
-Every action declares `needs { wikibot.blood.Wiki }`, so your production code provides `Wiki.Live` (real HTTP) and your tests provide `Wiki.Fake` (canned responses). No token juggling just to read a page.
+Most actions declare `needs { wikibot.blood.Wiki }`, so your production code provides `Wiki.Live` (real HTTP) and your tests provide `Wiki.Fake` (canned responses). Multipart upload helpers also declare `needs { wikibot.blood.Upload }` (see [Files & Commons](#files--commons-v07)). No token juggling just to read a page.
 
 ## Your first script
 
-Blood has no imports: a dependency's public items are written with the package name in front. Every library call below is `wikibot.blood.<item>` â€” `wikibot.blood.page_content(...)`, `wikibot.blood.EditOptions.new()`, `wikibot.blood.Wiki.Fake`, `wikibot.blood.WikiError`. Your own files start with `namespace mywiki`. Prose sometimes uses the short name (`Wiki.Live`, `WikiError`) for readability; in code always write the `wikibot.blood.` prefix.
+Blood has no imports: a dependency's public items are written with the package name in front. Every library call below is `wikibot.blood.<item>` — `wikibot.blood.page_content(...)`, `wikibot.blood.EditOptions.new()`, `wikibot.blood.Wiki.Fake`, `wikibot.blood.WikiError`. Your own files start with `namespace mywiki`. Prose sometimes uses the short name (`Wiki.Live`, `WikiError`) for readability; in code always write the `wikibot.blood.` prefix.
 
 ```rust
 namespace mywiki
@@ -126,9 +137,9 @@ WIKI_API_BASE="https://commons.wikimedia.org/w/api.php" blood run
 WIKI_USER_AGENT="mybot/1.0 (https://example.org/mybot; me@example.org)" blood run
 ```
 
-`Wiki.Live` treats exported-but-empty `WIKI_API_BASE`, `WIKI_USER_AGENT` and `WIKI_ACCESS_TOKEN` as unset, so `WIKI_ACCESS_TOKEN=` falls back to the default (no bearer) instead of breaking requests.
+`Wiki.Live` treats exported-but-empty `WIKI_*` variables as unset, so `WIKI_ACCESS_TOKEN=` falls back to the default (no bearer) instead of breaking requests. It also reads OAuth 1.0a credentials, retry/backoff, `maxlag` and throttling variables (see [Configuration, logging and throttling](#configuration-logging-and-throttling-post-10) and the [environment variables reference](#environment-variables-reference)); `WIKI_LOG` is read by the shared config but ignored by `Wiki.Live` — use `Wiki.LiveConfig` for config-driven logging.
 
-For explicit configuration, provide `wikibot.blood.Wiki.LiveAt(api_base, user_agent, bearer)` instead. It takes the API base URL, the User-Agent, and an `Option<str>` OAuth 2.0 bearer token, and needs only `http.Client` (no `std.sys.Env`). When `bearer` is `.Some(token)` every GET and POST carries `Authorization: Bearer <token>`; `.None` sends no `Authorization` header. This is useful when config is passed explicitly or when a layer should not read environment variables inside a `provide` block:
+For explicit configuration, provide `wikibot.blood.Wiki.LiveAt(api_base, user_agent, bearer)` instead. It takes the API base URL, the User-Agent, and an `Option<str>` OAuth 2.0 bearer token, and needs only `http.Client` (no `std.sys.Env`). When `bearer` is `.Some(token)` every GET and POST carries `Authorization: Bearer <token>`; `.None` sends no `Authorization` header. `Wiki.LiveAt` is **Bearer-only and one-shot**: it does not read OAuth 1.0a credentials, and does not apply retries, backoff, `maxlag`, throttling or logging. Use `Wiki.Live` or `Wiki.LiveConfig` when you need those. `Wiki.LiveAt` is useful when config is passed explicitly or when a layer should not read environment variables inside a `provide` block:
 
 ```rust
 provide { wikibot.blood.Wiki.LiveAt("https://commons.wikimedia.org/w/api.php", "mybot/1.0 (me@example.org)", .None), http.Client.Live, tls.awslc.Sys, tls.awslc.Live } {
@@ -140,11 +151,11 @@ provide { wikibot.blood.Wiki.LiveAt("https://commons.wikimedia.org/w/api.php", "
 
 Blood has no `import` or `use` statements. "Importing" the framework means three things:
 
-1. declare the `Dep` on `wikibot.blood` in your `package.blood` (plus the matching `grants` â€” see the example above);
+1. declare the `Dep` on `wikibot.blood` in your `package.blood` (plus the matching `grants` — see the example above);
 2. provide a `Wiki` layer (`wikibot.blood.Wiki.Live` in production, `wikibot.blood.Wiki.Fake` in tests, or your own);
 3. write the package namespace `wikibot.blood.` in front of every item you use.
 
-`namespace` only organizes your own items â€” it is **not** an alias for a dependency. Writing `namespace wikibot.blood` in your own file does not give you the library's names; you still write `wikibot.blood.page_content(...)`.
+`namespace` only organizes your own items — it is **not** an alias for a dependency. Writing `namespace wikibot.blood` in your own file does not give you the library's names; you still write `wikibot.blood.page_content(...)`.
 
 ### 1. Thin wrapper functions in your own namespace
 
@@ -184,11 +195,11 @@ provide { MyCachedWiki } {
 }
 ```
 
-A layer can add caching, logging, rate limiting, or canned responses for tests. The library also ships three ready-made layers: `wikibot.blood.Wiki.Live` (real HTTP, env-configured), `wikibot.blood.Wiki.LiveAt(api_base, user_agent, bearer)` (explicit config, no env reads), and `wikibot.blood.Wiki.Fake` (canned responses for tests).
+A layer can add caching, logging, rate limiting, or canned responses for tests. The library also ships ready-made layers: `wikibot.blood.Wiki.Live` (real HTTP, env-configured), `wikibot.blood.Wiki.LiveAt(api_base, user_agent, bearer)` (explicit config, Bearer-only, no env reads, one-shot), `wikibot.blood.Wiki.LiveConfig(config)` (explicit `WikiConfig`, no env reads, with retries/maxlag/throttling/logging), `wikibot.blood.Wiki.Fake` (canned responses for tests), and the forwarding layers `wikibot.blood.Wiki.AutoRelogin(method)` and `wikibot.blood.Wiki.Throttled(limiter)` (see the sections below). Multipart uploads use the separate `wikibot.blood.Upload` service with `Upload.Live`, `Upload.LiveAt` and `Upload.Fake`.
 
 ### 4. Higher-level models
 
-`Page` (and the other models) are plain data structs with no action methods â€” just fields, `.new()` placeholder constructors on most models, and the `Page.label(p)` display helper (`"<title> (ns:<ns>)"`). Wrap them in your own struct with methods that call library functions:
+`Page` (and the other models) are plain data structs with no action methods — just fields, `.new()` placeholder constructors on most models, and the `Page.label(p)` display helper (`"<title> (ns:<ns>)"`). Wrap them in your own struct with methods that call library functions:
 
 ```rust
 namespace mybot.wiki
@@ -223,7 +234,7 @@ Editing and creating pages needs an authenticated session. `login` runs the two-
 let result = wikibot.blood.login(.User { username: "MyName", password: "my-password" }) ?
 match result {
     .LoggedIn { username } => std.sys.Stdio.eprintln("logged in as $username")?,
-    .Failed { reason, message } => std.sys.Stdio.eprintln("login failed: $reason â€” $message")?,
+    .Failed { reason, message } => std.sys.Stdio.eprintln("login failed: $reason — $message")?,
     .NeedsInteraction { message, url } => std.sys.Stdio.eprintln("needs interaction: $message")?,
 }
 ```
@@ -244,9 +255,9 @@ Both forms use the same `action=login` endpoint; only the credentials differ.
 |---|---|
 | `LoggedIn { username }` | Authentication succeeded (MediaWiki `Success`) |
 | `Failed { reason, message }` | Authentication failed: MediaWiki `Failed` (e.g. `wrongpassword`, `badtoken`, `throttled`), or `Aborted` / `NeedToken` / `WrongToken` with the raw result as `reason`; legacy `FAIL` fixtures are also accepted |
-| `NeedsInteraction { message, url }` | MediaWiki `UI` â€” the wiki needs manual action first (2FA, CAPTCHA) |
+| `NeedsInteraction { message, url }` | MediaWiki `UI` — the wiki needs manual action first (2FA, CAPTCHA) |
 
-MediaWiki's `action=login` answers `Success`, `Failed`, `NeedToken`, `WrongToken` or `Aborted`. `login` maps `Success` â†’ `LoggedIn`, `Failed` â†’ `Failed`, and `Aborted` / `NeedToken` / `WrongToken` â†’ `Failed` (with `reason` set to that result); `UI` â†’ `NeedsInteraction`. It also still accepts the legacy `PASS` / `FAIL` fixture values for backward compatibility. Any other result becomes `Failed { reason: "unknown", .. }`.
+MediaWiki's `action=login` answers `Success`, `Failed`, `NeedToken`, `WrongToken` or `Aborted`. `login` maps `Success` → `LoggedIn`, `Failed` → `Failed`, and `Aborted` / `NeedToken` / `WrongToken` → `Failed` (with `reason` set to that result); `UI` → `NeedsInteraction`. It also still accepts the legacy `PASS` / `FAIL` fixture values for backward compatibility. Any other result becomes `Failed { reason: "unknown", .. }`.
 
 > **Sessions and cookies:** successful login returns session cookies that subsequent requests must send. Make sure a cookie store (e.g. `http.Client.Cookies`) is wired into the HTTP client you provide; otherwise later calls are treated as anonymous. See [Session cookie jar](#session-cookie-jar).
 
@@ -258,7 +269,7 @@ If the account has two-factor authentication enabled, `login` returns `.NeedsInt
 let result = wikibot.blood.login_2fa(.User { username: "MyName", password: "my-password" }, "123456") ?
 match result {
     .LoggedIn { username } => std.sys.Stdio.eprintln("logged in as $username")?,
-    .Failed { reason, message } => std.sys.Stdio.eprintln("login failed: $reason â€” $message")?,
+    .Failed { reason, message } => std.sys.Stdio.eprintln("login failed: $reason — $message")?,
     .NeedsInteraction { message, url } => std.sys.Stdio.eprintln("needs interaction: $message")?,
 }
 ```
@@ -314,26 +325,27 @@ std.sync.Shared.release_mutex(move jar)
 
 ### Token types
 
-MediaWiki exposes a handful of token kinds through `action=query&meta=tokens&type=<kind>`: valid types include `csrf`, `login`, `patrol`, `watch` and `rollback`. `wikibot.blood.token(kind)` fetches any kind generically and looks up the `<kind>token` key in the response; convenience wrappers cover the common ones:
+MediaWiki exposes a handful of token kinds through `action=query&meta=tokens&type=<kind>`: valid types include `csrf`, `login`, `patrol`, `watch`, `rollback` and `authmanagerinfo`. `wikibot.blood.token(kind)` fetches any kind generically and looks up the `<kind>token` key in the response; convenience wrappers cover the common ones:
 
 ```rust
 let csrf = wikibot.blood.token("csrf") ?        // generic: type=csrf -> csrftoken
 let patrol = wikibot.blood.patrol_token() ?     // type=patrol
 let watch = wikibot.blood.watch_token() ?       // type=watch
 let rollback = wikibot.blood.rollback_token() ? // type=rollback
+let ami = wikibot.blood.authmanagerinfo_token() ? // type=authmanagerinfo (AuthManager flows)
 let del = wikibot.blood.delete_token() ?        // csrf token (MediaWiki has no type=delete)
 let mv = wikibot.blood.move_token() ?           // csrf token (MediaWiki has no type=move)
 let imp = wikibot.blood.import_token() ?        // csrf token (MediaWiki has no type=import)
 // each returns wikibot.blood.EditToken { token }
 ```
 
-MediaWiki does **not** accept `delete`, `move` or `import` as token types â€” `action=delete`, `action=move` and `action=import` use the `csrf` token â€” so `delete_token()`, `move_token()` and `import_token()` delegate to `edit_token()` (the csrf token). `edit_token()` and `login_token()` remain the csrf/login wrappers.
+`wikibot.blood.authmanagerinfo_token()` is the convenience wrapper for `token("authmanagerinfo")` (used by AuthManager flows that need to query authentication requests). MediaWiki does **not** accept `delete`, `move` or `import` as token types — `action=delete`, `action=move` and `action=import` use the `csrf` token — so `delete_token()`, `move_token()` and `import_token()` delegate to `edit_token()` (the csrf token). `edit_token()` and `login_token()` remain the csrf/login wrappers.
 
-If the response has no token for `kind`, the token is empty (how MediaWiki answers an unknown type), or the value is MediaWiki's anonymous placeholder `+\`, `token` (and therefore every wrapper) fails with `wikibot.blood.WikiError.InvalidToken`.
+If the response has no token for `kind`, the token is empty (how MediaWiki answers an unknown type), or the value is MediaWiki's anonymous placeholder `+\`, `token` (and therefore every wrapper) fails with `wikibot.blood.WikiError.InvalidToken`. `Wiki.Fake` serves `authmanagerinfo` as `test-authmanagerinfo-token`.
 
 ### OAuth 2.0 bearer
 
-`Wiki.Live` reads the `WIKI_ACCESS_TOKEN` environment variable (an exported-but-empty value counts as unset). When set, it adds `Authorization: Bearer <token>` to every GET and POST request (including `login` and `edit` POSTs). For explicit configuration without environment reads, provide `wikibot.blood.Wiki.LiveAt(api_base, user_agent, .Some(token))` instead:
+`Wiki.Live` reads the `WIKI_ACCESS_TOKEN` environment variable (an exported-but-empty value counts as unset). When no complete OAuth 1.0a credential set is configured, `WIKI_ACCESS_TOKEN` adds `Authorization: Bearer <token>` to every GET and POST request (including `login` and `edit` POSTs). If all four `WIKI_OAUTH1_*` variables are set, OAuth 1.0a signing takes precedence and the bearer token is not sent (see the next section). For explicit configuration without environment reads, provide `wikibot.blood.Wiki.LiveAt(api_base, user_agent, .Some(token))` instead:
 
 ```sh
 WIKI_ACCESS_TOKEN="your-oauth2-bearer-token" blood run
@@ -341,9 +353,30 @@ WIKI_ACCESS_TOKEN="your-oauth2-bearer-token" blood run
 
 For building the header yourself, the pure helper `wikibot.blood.oauth2_header(token)` returns `"Bearer <token>"`.
 
-### OAuth 1.0a header builder
+### OAuth 1.0a signing
 
-`wikibot.blood.oauth1_header` builds an RFC 5849 `Authorization: OAuth ...` header using HMAC-SHA1. It is a pure function (no `Wiki`, no network) and is **not** auto-wired into `Wiki.Live`; pass the returned header to your own HTTP client request if you use OAuth 1.0a.
+OAuth 1.0a is **auto-wired into `Wiki.Live` and `Wiki.LiveConfig`**. `wikibot.blood.Wiki.Live` signs every GET and POST request with an RFC 5849 HMAC-SHA1 `Authorization: OAuth ...` header when all four of these environment variables are non-empty:
+
+- `WIKI_OAUTH1_CONSUMER_KEY`
+- `WIKI_OAUTH1_CONSUMER_SECRET`
+- `WIKI_OAUTH1_ACCESS_TOKEN`
+- `WIKI_OAUTH1_ACCESS_TOKEN_SECRET`
+
+```sh
+WIKI_OAUTH1_CONSUMER_KEY="your-consumer-key" \
+WIKI_OAUTH1_CONSUMER_SECRET="your-consumer-secret" \
+WIKI_OAUTH1_ACCESS_TOKEN="your-access-token" \
+WIKI_OAUTH1_ACCESS_TOKEN_SECRET="your-access-token-secret" \
+blood run
+```
+
+- **All four or none.** Exported-but-empty values count as unset. A partial set (some but not all four present) fails every request with `wikibot.blood.WikiError.ApiError { code: "bad-oauth1-config", info: "set all four WIKI_OAUTH1_* variables or none" }` rather than silently falling back to a bearer token or anonymous access.
+- **OAuth 1.0a takes precedence over `WIKI_ACCESS_TOKEN`.** With all four set, `Wiki.Live` signs with OAuth 1.0a and ignores the bearer token; with none set, it sends `WIKI_ACCESS_TOKEN` as `Authorization: Bearer` if non-empty, otherwise requests are anonymous.
+- **Fresh nonce and timestamp per attempt.** Each attempt generates a random 128-bit nonce (32 lowercase hex characters) and the current Unix time in seconds; retries rebuild the request and re-sign it with a new nonce and timestamp. The signature covers `action`, `format=json`, `formatversion=2`, and every effective request parameter (including `maxlag` when enabled), matching what is sent on the wire.
+- **Use a canonical API base URL.** The OAuth 1.0a builder signs `api_base` exactly as given, so use a lowercase scheme and host and omit default ports (`https://en.wikipedia.org/w/api.php`, not `HTTPS://Example.org:443/...`); RFC 5849 canonicalizes scheme/host/default ports before signing, and a non-canonical spelling would produce a signature that does not verify.
+- `wikibot.blood.Wiki.LiveConfig(config)` signs from `config.oauth1` when it is `.Some(...)` (and fails `bad-oauth1-config` when `config.oauth1_incomplete` is true). `wikibot.blood.Wiki.LiveAt` is **Bearer-only and one-shot**. The multipart upload layers `wikibot.blood.Upload.Live` and `Upload.LiveAt` are also **Bearer-only**: `Upload.Live` reads `WIKI_API_BASE`, `WIKI_USER_AGENT` and `WIKI_ACCESS_TOKEN` only, not `WIKI_OAUTH1_*`, and applies no retries. Use `Wiki.Live` or `Wiki.LiveConfig` for OAuth 1.0a API calls.
+
+The pure signing functions remain available for custom HTTP clients and tests (no `Wiki`, no network):
 
 ```rust
 let creds = wikibot.blood.OAuth1Credentials {
@@ -352,10 +385,11 @@ let creds = wikibot.blood.OAuth1Credentials {
     access_token: "access-token",
     access_token_secret: "access-token-secret",
 }
-let params: Vec<(str, str)> = [("action", "query"), ("titles", "Blood"), ("format", "json")]
-let header = wikibot.blood.oauth1_header(
+let params: Vec<(str, str)> = [("titles", "Blood")]
+let header = wikibot.blood.oauth1_signed_header(
     "GET",
     "https://en.wikipedia.org/w/api.php",
+    "query",
     params,
     creds,
     "abc123",        // nonce
@@ -366,10 +400,36 @@ let header = wikibot.blood.oauth1_header(
 //          oauth_token="access-token", oauth_version="1.0", oauth_signature="..."
 ```
 
-- `url` is the base URL **without** a query string (the signature base URL percent-encodes the whole URL).
-- `params` are the request query/form parameters, **excluding** any `oauth_*` parameters; the builder adds the six standard OAuth parameters itself and sorts everything per RFC 5849.
-- `nonce` and `timestamp` are strings you supply, which keeps the function deterministic for tests.
-- `OAuth1Credentials` is a plain struct with `consumer_key`, `consumer_secret`, `access_token`, `access_token_secret`.
+- `wikibot.blood.oauth1_header(method, url, params, credentials, nonce, timestamp)` signs an arbitrary request: `url` is the base URL **without** a query string, and `params` are the query/form parameters **excluding** any `oauth_*` parameters. The builder adds the six standard OAuth parameters itself and sorts everything per RFC 5849.
+- `wikibot.blood.oauth1_signing_params(action, params)` returns the full MediaWiki signed parameter set: `action`, `format=json`, `formatversion=2`, then every entry of `params` (repeated keys are kept as given).
+- `wikibot.blood.oauth1_signed_header(method, api_base, action, params, credentials, nonce, timestamp)` is a convenience over `oauth1_header` that signs `oauth1_signing_params(action, params)` over `api_base`; `params` exclude the fixed `action`/`format`/`formatversion` triple, which the helper adds.
+- `nonce` and `timestamp` are strings you supply to the pure functions, which keeps them deterministic for tests. `OAuth1Credentials` is a plain struct with `consumer_key`, `consumer_secret`, `access_token`, `access_token_secret` (derives `std.Json` and `std.Eq`).
+
+### Auto re-login (`Wiki.AutoRelogin`)
+
+`wikibot.blood.Wiki.AutoRelogin(method)` is a forwarding layer that wraps another `Wiki` layer. When a response body carries a MediaWiki API error code `notloggedin`, `assertuserfailed` or `assertbotfailed`, the layer calls `login(method)` once through the enclosing layer; if that login returns `.LoggedIn`, it retries the original request **once** and returns the retry's response. If login returns `.Failed` or `.NeedsInteraction`, or raises any error while logging in, the original error response is returned unchanged, and no loop is attempted. Successful requests and other errors (for example `blocked`) pass through without logging in.
+
+```rust
+let jar = wikibot.blood.new_cookie_jar() ?
+provide { wikibot.blood.Wiki.AutoRelogin(.Bot { username: "MyName@mybot", bot_password: "secret" }), http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.Client.Live, tls.awslc.Sys, tls.awslc.Live } {
+    let content = wikibot.blood.page_content("Main Page") ?
+    // on notloggedin/assertuserfailed/assertbotfailed, AutoRelogin logs in and retries once
+}
+std.sync.Shared.release_mutex(move jar)
+```
+
+- `AutoRelogin` declares `needs { Wiki }` (the inner layer) and `fails { WikiError }`; it works with any inner `Wiki` layer, including `Wiki.Live`, `Wiki.LiveAt` or `Wiki.LiveConfig`.
+- Login cookies only persist if the HTTP client has a cookie jar (see [Session cookie jar](#session-cookie-jar)); without one the retry is typically unauthenticated again.
+- If logging in raises any error (including a malformed login response `std.json.Bad`, or a `WikiError` such as `ReadOnly`), `Wiki.AutoRelogin` returns the original error response unchanged; there is no `relogin-json` code.
+- The pure helpers `wikibot.blood.needs_relogin_code(code)` and `wikibot.blood.relogin_auth_failure(body)` report whether a code or response body needs re-login; they accept exactly those three codes and reject `blocked`, `autoblocked`, `readonly`, `badtoken`, etc.
+
+### Cross-wiki sessions and CentralAuth
+
+Sessions and cookies are **per-wiki**. A successful login on one wiki does not authenticate requests to another wiki, even with a CentralAuth/SUL account: you need one login per wiki. There is no automatic cross-wiki login helper.
+
+- To act on several wikis, log in once per wiki with a shared cookie jar (or one jar per wiki) and an HTTP client that stores cookies per host, or use a global OAuth token (a complete `WIKI_OAUTH1_*` set or `WIKI_ACCESS_TOKEN`) whose grants cover the wikis you need.
+- `wikibot.blood.Wiki.LiveAt` and `wikibot.blood.WikiSite` target one site individually; use `wikibot.blood.Wiki.LiveConfig`/`Wiki.LiveAt` per wiki or switch `WIKI_API_BASE`.
+- `wikibot.blood.Wiki.AutoRelogin` re-authenticates only the wiki served by its inner `Wiki` layer; it does not log in to other wikis for you.
 
 ## Editing a page
 
@@ -425,7 +485,7 @@ When you submit the same text that is already on the page (for example with a no
 let created = wikibot.blood.create_page("My new page", "Welcome!", "new page") ?
 ```
 
-`create_page(title, text, summary)` is the simple wrapper, matching `edit_page`. For options, use `create_page_with` â€” it takes the same `EditOptions`, sends `createonly=1`, retries once on `badtoken`, and returns an `EditOutcome`:
+`create_page(title, text, summary)` is the simple wrapper, matching `edit_page`. For options, use `create_page_with` — it takes the same `EditOptions`, sends `createonly=1`, retries once on `badtoken`, and returns an `EditOutcome`:
 
 ```rust
 let opts = wikibot.blood.EditOptions.new()
@@ -437,7 +497,7 @@ let created = wikibot.blood.create_page_with("My new page", "Welcome!", opts) ?
 
 ## Page info
 
-`page_info(title)` asks MediaWiki for basic facts about a page (`prop=info`). When the response contains a page entry, it does **not** fail for a missing or invalid page â€” it returns `exists: false` instead (`exists` is true only when `pageid > 0` and the page is neither missing nor invalid). It still fails with `WikiError.PageNotFound` if the response has no `pages` list (or the list is empty).
+`page_info(title)` asks MediaWiki for basic facts about a page (`prop=info`). When the response contains a page entry, it does **not** fail for a missing or invalid page — it returns `exists: false` instead (`exists` is true only when `pageid > 0` and the page is neither missing nor invalid). It still fails with `WikiError.PageNotFound` if the response has no `pages` list (or the list is empty).
 
 ```rust
 let info = wikibot.blood.page_info("Blood (programming language)") ?
@@ -448,7 +508,7 @@ if info.exists {
 }
 ```
 
-`PageInfo` fields: `pageid`, `ns`, `title`, `exists`, `is_redirect`, `size` (bytes â€” prefers MediaWiki's `length` field, falling back to `size`), `lastrevid`, `contentmodel`.
+`PageInfo` fields: `pageid`, `ns`, `title`, `exists`, `is_redirect`, `size` (bytes — prefers MediaWiki's `length` field, falling back to `size`), `lastrevid`, `contentmodel`.
 
 ## Revision history
 
@@ -506,7 +566,7 @@ v0.3 adds helpers that find and enumerate content. Every list function returns a
 Small examples:
 
 ```rust
-// Full-text search â€” each hit has title, ns, pageid, size, wordcount, timestamp, snippet.
+// Full-text search — each hit has title, ns, pageid, size, wordcount, timestamp, snippet.
 let hits = wikibot.blood.search("blood language", 5) ?
 match hits.get_cloned(0) {
     .Some(hit) => std.sys.Stdio.eprintln("${hit.title}: ${hit.snippet}")?,
@@ -520,7 +580,7 @@ let pages = wikibot.blood.allpages("Blood", 10) ?
 // List members of a category.
 let members = wikibot.blood.category_members("Category:Science", 20) ?
 
-// Watch recent changes â€” newest first.
+// Watch recent changes — newest first.
 let changes = wikibot.blood.recent_changes(10) ?
 // changes[0] has rcid, revid, old_revid, ns, title, pageid, user, timestamp, comment, size
 ```
@@ -529,7 +589,7 @@ let changes = wikibot.blood.recent_changes(10) ?
 
 List functions that take a `limit`:
 
-- return **at most `limit` items** â€” you never need to slice the result yourself;
+- return **at most `limit` items** — you never need to slice the result yourself;
 - **follow MediaWiki's `continue` automatically** across requests, so you do not write pagination loops;
 - request in sensible chunks (`search` uses 50 per request, `prefixsearch` at most 20, most other lists 500);
 - **cap at 200 requests** as a safety net, so a broken continuation can never loop forever;
@@ -539,7 +599,7 @@ List functions that take a `limit`:
 
 ### Batching page info
 
-`page_info_many(titles)` asks for basic info about many titles at once. It splits the list into batches of 50 titles, joins each batch with `|`, and returns one `PageInfo` per returned page **in API response order**, which is not guaranteed to match the order of `titles` (MediaWiki may reorder pages); match entries by `title` rather than indexing by input position. Missing or invalid titles come back with `exists: false`, just like `page_info`. `size` is read from MediaWiki's `length` field only (`length ?? 0`) â€” unlike `page_info`, there is no fallback to `size`:
+`page_info_many(titles)` asks for basic info about many titles at once. It splits the list into batches of 50 titles, joins each batch with `|`, and returns one `PageInfo` per returned page **in API response order**, which is not guaranteed to match the order of `titles` (MediaWiki may reorder pages); match entries by `title` rather than indexing by input position. Missing or invalid titles come back with `exists: false`, just like `page_info`. `size` is read from MediaWiki's `length` field only (`length ?? 0`) — unlike `page_info`, there is no fallback to `size`:
 
 ```rust
 let titles: Vec<str> = ["Blood (programming language)", "No such page xyzzy"]
@@ -552,9 +612,9 @@ let infos = wikibot.blood.page_info_many(titles) ?
 
 Three pure helpers (no `Wiki` needed) combine `Vec<Page>` results, for example a category and a search result:
 
-- `intersect_pages(a, b)` â€” pages from `a` whose title also appears in `b`, in `a` order, deduped.
-- `union_pages(a, b)` â€” concatenation of `a` and `b`, deduped by title, first-seen order kept.
-- `filter_pages(pages, keep)` â€” pages where `keep(page)` is true, order preserved (no dedupe).
+- `intersect_pages(a, b)` — pages from `a` whose title also appears in `b`, in `a` order, deduped.
+- `union_pages(a, b)` — concatenation of `a` and `b`, deduped by title, first-seen order kept.
+- `filter_pages(pages, keep)` — pages where `keep(page)` is true, order preserved (no dedupe).
 
 ### Paging helpers
 
@@ -580,7 +640,7 @@ v0.5 adds page actions, user administration and watchlist management. Every func
 - `delete_page(title, reason)` POSTs `action=delete` with a CSRF token. A response without a `delete` object fails `WikiError.ApiError { code: "no-delete-result", .. }`.
 - `undelete_page(title, reason)` POSTs `action=undelete` with a CSRF token. A response without an `undelete` object fails `WikiError.ApiError { code: "no-undelete-result", .. }`.
 - `move_page(title, new_title, reason, redirect)` POSTs `action=move` with `from`, `to`, `reason` and a CSRF token. It sends `noredirect=1` only when `redirect` is `false` (so `redirect: true` leaves a redirect behind). A response without a `move` object fails `WikiError.ApiError { code: "no-move-result", .. }`.
-- `rename(title, new_title, reason)` is `move_page(title, new_title, reason, false)` â€” a move that leaves no redirect.
+- `rename(title, new_title, reason)` is `move_page(title, new_title, reason, false)` — a move that leaves no redirect.
 - `protect_page(title, reason, spec)` POSTs `action=protect` with `protections`, `expiry`, `reason` and a CSRF token. `spec` is a `ProtectSpec { protections, expiry }`, e.g. `ProtectSpec { protections: "edit=sysop|move=sysop", expiry: "infinite" }`. A response without a `protect` object fails `WikiError.ApiError { code: "no-protect-result", .. }`.
 - `unprotect_page(title, reason)` calls `protect_page` with empty protections and infinite expiry (`ProtectSpec { protections: "", expiry: "infinite" }`).
 - `patrol_page(revid)` POSTs `action=patrol` with `revid` and a patrol token (`patrol_token()`). Returns `true`; a response without a `patrol` object fails `WikiError.ApiError { code: "no-patrol-result", .. }`.
@@ -653,7 +713,7 @@ v0.6 adds pure wikitext parsing and string helpers in `wikitext.blood` and `wiki
 - `parse_links(text)` returns `Link { target, label }` for every well-formed `[[Target]]` / `[[Target|Label]]`; the label defaults to the target when omitted. `Category:`, `File:` and `Image:` prefixes are matched case-insensitively and skipped.
 - `parse_categories(text)` returns `Category { name, sortkey }` for `[[Category:Name]]` / `[[Category:Name|SortKey]]`; `sortkey` is `""` when there is no pipe.
 - `parse_parameters(text)` returns `Parameter { name, default }` for `{{{name}}}` / `{{{name|default}}}`; `default` is `""` when there is no pipe. Double-brace templates are not mistaken for parameter braces.
-- `parse_templates(text)` returns top-level templates only. Parameters are split on top-level `|` (pipes inside nested templates or `[[links]]` are preserved): positional parameters are numbered `"1"`, `"2"`, â€¦ and named parameters keep their `k=v` name and value. Nested templates stay verbatim inside the enclosing parameter value.
+- `parse_templates(text)` returns top-level templates only. Parameters are split on top-level `|` (pipes inside nested templates or `[[links]]` are preserved): positional parameters are numbered `"1"`, `"2"`, … and named parameters keep their `k=v` name and value. Nested templates stay verbatim inside the enclosing parameter value.
 - `parse_sections(text)` splits on MediaWiki-style headings (2 to 6 `=` on each side, matching counts, non-empty trimmed text). Each `Section` holds `level`, `heading` and the body lines joined with `"\n"` (heading lines are not part of `text`). The introduction before the first heading becomes a level-0 section with an empty heading, included only when non-empty.
 
 ```rust
@@ -682,8 +742,8 @@ let sections = wikibot.blood.parse_sections(text)  // intro (level 0) + "History
 - `extract_section(text, heading)` returns the body of the first heading whose trimmed title equals the trimmed `heading`: the lines after the heading up to the next heading of the same or higher level (smaller or equal `=` count) or end of text, joined with `"\n"` (one trailing empty body line is dropped). Returns `.None` when no heading matches.
 - `replace_section(text, heading, new_body)` replaces the existing section's body with `new_body`, preserving the heading line (its formatting is kept) and everything before and after it. When the heading does not exist, the text is made to end with a newline and `\n== <heading> ==\n\n<new_body>\n` is appended.
 - `substitute(text, params)` replaces every `{{{name}}}` / `{{{name|default}}}` placeholder in one left-to-right pass. Keys are compared trimmed; the first matching key wins; a missing parameter with a non-empty default gets the default; unknown parameters without a default are left as-is. Inserted values are not rescanned, and `{{...}}` templates are untouched.
-- `cosmetic_changes(text)` trims trailing spaces/tabs from every line, rewrites heading lines to `== Title ==` spacing (level preserved, e.g. `==Title==` â†’ `== Title ==`), collapses runs of 3+ newlines to 2 (one blank line), and ends with exactly one trailing newline (empty or whitespace-only input becomes `""`).
-- `line_diff(old_text, new_text)` computes an LCS-based (O(mÂ·n)) line diff, ignoring a trailing newline on either input. Each `DiffLine` has `kind` (`"same"`, `"del"` or `"add"`) and `text` (the line without its newline); on a replacement the deletion is emitted before the addition.
+- `cosmetic_changes(text)` trims trailing spaces/tabs from every line, rewrites heading lines to `== Title ==` spacing (level preserved, e.g. `==Title==` → `== Title ==`), collapses runs of 3+ newlines to 2 (one blank line), and ends with exactly one trailing newline (empty or whitespace-only input becomes `""`).
+- `line_diff(old_text, new_text)` computes an LCS-based (O(m·n)) line diff, ignoring a trailing newline on either input. Each `DiffLine` has `kind` (`"same"`, `"del"` or `"add"`) and `text` (the line without its newline); on a replacement the deletion is emitted before the addition.
 
 ```rust
 let page = "== History ==\nOld body\n\n== See also ==\n* [[A]]\n"
@@ -706,20 +766,27 @@ let diff = wikibot.blood.line_diff("a\nb\n", "a\nc\n")
 
 ## Files & Commons (v0.7)
 
-v0.7 adds file metadata, file history, file URLs, an upload-from-URL helper and file-usage listing in `files.blood`. Every function declares `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`, so it works with `Wiki.Live`, `Wiki.LiveAt`, `Wiki.Fake` and your own layers. Pass the Commons file title (e.g. `"File:Example.jpg"`) to every helper.
+v0.7 adds file metadata, file history, file URLs, an upload-from-URL helper and file-usage listing in `files.blood`. The post-1.0 work adds multipart uploads, upload stash, chunked uploads and image rotation. Query/form helpers declare `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`; multipart helpers also declare `needs { wikibot.blood.Upload }`. Production provides `Wiki.Live`/`Wiki.LiveAt` and (for multipart) `Upload.Live`/`Upload.LiveAt`; tests provide `Wiki.Fake` or a custom fake and `Upload.Fake` or a custom upload fake. Pass the Commons file title (e.g. `"File:Example.jpg"`) to every helper.
 
 | You want to... | Write | Returns |
 |---|---|---|
 | File metadata (url, size, dimensions, mime, sha1) | `wikibot.blood.file_info("File:Example.jpg")` | `wikibot.blood.FileInfo` |
 | File upload history (newest first) | `wikibot.blood.file_history("File:Example.jpg", 10)` | `Vec<wikibot.blood.FileRevision>` |
 | Direct URL of a file | `wikibot.blood.file_url("File:Example.jpg")` | `str` |
-| Upload from a URL | `wikibot.blood.upload_from_url("File:Example.jpg", "https://example.org/example.jpg", "Upload test", false)` | `str` (filename) |
+| Upload from a URL (form POST, no `Upload` needed) | `wikibot.blood.upload_from_url("File:Example.jpg", "https://example.org/example.jpg", "Upload test", false)` | `str` (filename) |
+| Upload local bytes (multipart) | `wikibot.blood.upload_file("File:Example.jpg", data, "Upload test", false)` | `str` (filename) |
+| Overwrite an existing file (multipart) | `wikibot.blood.overwrite_file("File:Example.jpg", data, "Upload test")` | `str` (filename) |
+| Stash a complete upload without publishing | `wikibot.blood.stash_upload("File:Example.jpg", data, false)` | `wikibot.blood.StashUpload` |
+| Upload one chunk of a stashed file | `wikibot.blood.upload_chunk(filename, filekey, offset, file_size, chunk_data, ignore_warnings)` | `wikibot.blood.StashUpload` |
+| Commit a stashed/chunked upload | `wikibot.blood.commit_stashed_upload(filekey, filename, comment, ignore_warnings)` | `str` (filename) |
+| Upload local bytes with automatic chunking | `wikibot.blood.upload_file_chunked(filename, data, comment, chunk_size, ignore_warnings)` | `str` (filename) |
+| Rotate a file (`action=imagerotate`) | `wikibot.blood.rotate_file("File:Example.jpg", 90, "")` | `bool` |
 | Pages using a file | `wikibot.blood.file_usage("File:Example.jpg", 10)` | `Vec<wikibot.blood.Page>` |
 
 - `file_info(title)` sends `prop=imageinfo&iiprop=url|size|mime|sha1`. A missing file returns a `FileInfo` with `exists = false` and default fields (empty strings, zero sizes); `title` falls back to the title you passed when the API omits it.
 - `file_history(title, limit)` sends `prop=imageinfo&iiprop=timestamp|user|comment|url|size` with `iilimit=50`, follows `iicontinue` for up to 200 rounds, stops once `limit` revisions are collected, and returns an empty `Vec` with **no request** when `limit == 0`.
-- `upload_from_url(filename, source_url, comment, ignore_warnings)` POSTs `action=upload` with `filename`, `url`, `comment` and a fresh CSRF `token` (`edit_token()`). It adds `ignorewarnings=1` **only** when `ignore_warnings` is `true`. A `Success` result returns the uploaded filename; any other result (such as `Warning`) fails with `wikibot.blood.WikiError.ApiError { code: "upload-failed", info: <result> }`, and a response with no `upload` object fails with `ApiError { code: "no-upload-result", .. }`.
-- `file_url(title)` is `file_info(title)?.url` â€” the direct file URL, or `""` for a missing file.
+- `upload_from_url(filename, source_url, comment, ignore_warnings)` is a plain form-encoded POST (`action=upload` with `filename`, `url`, `comment` and a fresh CSRF `token` from `edit_token()`), so it **does not need the `Upload` layer**, only `Wiki`. It adds `ignorewarnings=1` **only** when `ignore_warnings` is `true`. A `Success` result returns the uploaded filename; any other result (such as `Warning`) fails with `wikibot.blood.WikiError.ApiError { code: "upload-failed", info: <result> }`, and a response with no `upload` object fails with `ApiError { code: "no-upload-result", .. }`.
+- `file_url(title)` is `file_info(title)?.url` — the direct file URL, or `""` for a missing file.
 - `file_usage(file, limit)` is the Commons-named alias for `image_usage(file, limit)` and returns the same `Vec<Page>` with the same `limit`/continuation rules.
 
 ```rust
@@ -733,11 +800,53 @@ let uploaded = wikibot.blood.upload_from_url("File:Example.jpg", "https://exampl
 let users = wikibot.blood.file_usage("File:Example.jpg", 10) ?
 ```
 
-**Not yet implemented (planned):** chunked upload, upload stash, image rotation, and full multipart upload/overwrite beyond `upload_from_url`'s `ignore_warnings` flag. See [ROADMAP.md](ROADMAP.md).
+### The `Upload` service and multipart helpers
+
+`Wiki.request_post` sends form-encoded bodies only, so binary uploads use the separate `wikibot.blood.Upload` effect service:
+
+```rust
+service Upload default Upload.Live {
+    fn post_multipart(action: str, fields: Vec<(str, str)>, file_field: str, filename: str, data: Vec<u8>) -> ApiResponse fails { WikiError };
+}
+```
+
+- `Upload.Live` needs `http.Client` and `std.sys.Env`; it POSTs `${api_base}?action=<action>&format=json&formatversion=2` with the form fields plus one binary file part. It reads `WIKI_API_BASE`, `WIKI_USER_AGENT` and `WIKI_ACCESS_TOKEN` (exported-but-empty counts as unset) and sends `Authorization: Bearer` when the token is non-empty. It is **Bearer-only**: it does not read `WIKI_OAUTH1_*`, and does not apply retries, backoff, `maxlag` or logging. Provide `http.Client.Live` (and a TLS backend such as `tls.awslc`) when you use it.
+- `Upload.LiveAt(api_base, user_agent, bearer: Option<str>)` needs only `http.Client`, never reads the environment, and treats an empty bearer token (`.Some("")`) like `.None`; `.None`/empty sends no `Authorization` header. It is also Bearer-only and one-shot.
+- `Upload.Fake` fails with `wikibot.blood.WikiError.ApiError { code: "no-fixture", info: "no multipart fixture for $action" }`; tests define their own `Upload` layer (for example `Upload.FilesTestFake` in `wikibot/files_tests.blood`).
+- Error mapping follows the other live layers: client/transport errors become `WikiError.HttpError { status: 0, .. }`, invalid headers become `WikiError.ApiError { code: "bad-header", .. }`, and non-2xx responses become `WikiError.HttpError { status, body }`.
+- `wikibot.blood.MULTIPART_BOUNDARY` is the fixed boundary string `"wikibot-blood-boundary-7MA4YWxkTrZu0gW"`; `wikibot.blood.multipart_content_type()` returns `"multipart/form-data; boundary=..."`; `wikibot.blood.multipart_body(fields, file_field, filename, data: Vec<u8>) -> Vec<u8>` builds the exact request body (form fields first, then one binary file part named `file_field` with filename `filename` and `Content-Type: application/octet-stream`, ending with the closing boundary and CRLF). Backslashes and double quotes in field names/filenames are backslash-escaped and CR/LF are dropped, so a filename cannot inject extra header lines. The boundary is fixed rather than random so bodies are deterministic and easy to test.
+
+### Local uploads, stash, chunks and rotation
+
+`wikibot.blood.StashUpload` is `{ filekey: str, offset: u64, filename: str, result: str }` with `wikibot.blood.StashUpload.new()` returning an empty placeholder. `offset` is the next byte offset the server expects.
+
+- `stash_upload(filename, data, ignore_warnings)` sends a multipart `action=upload` with `filename`, a fresh CSRF `token`, `stash=1`, `ignorewarnings=1` only when `ignore_warnings` is `true`, and the bytes in the `file` part. On `Success` it returns a `StashUpload` with the server's `filekey`, `offset` (default `0`), `filename` (falling back to `filename`) and `result`; a non-`Success` result fails `upload-failed`, and a response without an `upload` object fails `no-upload-result`.
+- `upload_chunk(filename, filekey, offset, file_size, data, ignore_warnings)` sends a multipart `action=upload` with `filename`, a fresh CSRF `token`, `filesize` (total file size), `offset`, and `ignorewarnings=1` only when `ignore_warnings` is `true`; when `filekey` is empty it sends `stash=1` (first chunk), otherwise it sends `filekey` (continuation). The bytes go in the `chunk` part. MediaWiki returns `result == "Continue"` for every non-final chunk and `result == "Success"` on the final chunk; both are accepted and return a `StashUpload` with the server `filekey` (falling back to the passed `filekey`), `offset` (falling back to `offset + data.len()`), `filename` and `result`. Any other result (such as `Warning`) fails `upload-failed`, and a response without an `upload` object fails `no-upload-result`. Non-final chunks must meet MediaWiki's minimum chunk size (`$wgMinUploadChunkSize`, commonly 1024 bytes).
+- `commit_stashed_upload(filekey, filename, comment, ignore_warnings)` finalizes a stashed/chunked upload with a form-encoded `action=upload` (`filename`, `filekey`, `comment`, a fresh CSRF `token`, and `ignorewarnings=1` only when `ignore_warnings` is `true`). It returns the uploaded filename on `Success`; fails `upload-failed` or `no-upload-result` otherwise. It needs only `Wiki`, not `Upload`.
+- `upload_file(filename, data, comment, ignore_warnings)` uploads local bytes with a full multipart `action=upload` (`filename`, `comment`, a fresh CSRF `token`, `ignorewarnings=1` only when `ignore_warnings` is `true`, bytes in the `file` part). Passing `ignore_warnings = true` also overwrites an existing file when MediaWiki would otherwise return a `Warning`. Returns the uploaded filename on `Success`; fails `upload-failed` / `no-upload-result`.
+- `overwrite_file(filename, data, comment)` is `upload_file(filename, data, comment, true)` — it sends `ignorewarnings=1` so an existing file or other warnings do not abort the upload.
+- `upload_file_chunked(filename, data, comment, chunk_size, ignore_warnings)` uploads local bytes and switches to chunked upload automatically: `chunk_size == 0` fails `bad-chunk-size`; when `data.len() <= chunk_size` it makes one direct `upload_file` call; otherwise it sends chunks starting at offset `0` in order (`upload_chunk` with an empty `filekey` first, then later chunks with the returned `filekey` and their offset), forwarding `ignore_warnings` to every chunk, accepting `Continue` for non-final chunks and `Success` for the final chunk, advancing the local offset by each chunk's length rather than trusting the server-reported offset, then finalizes with `commit_stashed_upload(filekey, filename, comment, ignore_warnings)`. It fails `no-filekey` when no filekey has been returned yet (for example the first chunk response has none), `upload-failed` when a chunk returns another result (such as `Warning`) or the commit returns a non-`Success` result, and `bad-chunk-size` when `chunk_size` is zero.
+- `rotate_file(title, rotation, tags)` rotates a file clockwise by `rotation` degrees using MediaWiki's actual `action=imagerotate` (not `rotate`). `rotation` must be `90`, `180` or `270`; any other value fails `wikibot.blood.WikiError.ApiError { code: "bad-rotation", info: "rotation must be 90, 180 or 270" }` before any request. It POSTs `titles`, `rotation` and a fresh CSRF `token`, adding `tags` only when `tags` is non-empty. It returns `true` on a `Success` entry result; any other result (empty defaults to `"Failure"`) fails `rotate-failed`, and a response with no entry fails `no-rotate-result`. MediaWiki core provides `imagerotate`, but the module is **disabled on Wikimedia wikis**, so rotation only works on wikis that enable it.
+
+Functions that need both layers: `stash_upload`, `upload_chunk`, `upload_file`, `overwrite_file` and `upload_file_chunked` declare `needs { wikibot.blood.Wiki, wikibot.blood.Upload }`. `upload_from_url`, `commit_stashed_upload` and `rotate_file` declare `needs { wikibot.blood.Wiki }`. A production block for multipart upload therefore provides both layers, for example with explicit configuration:
+
+```rust
+provide {
+    wikibot.blood.Wiki.LiveAt("https://commons.wikimedia.org/w/api.php", "mybot/1.0 (me@example.org)", .Some("oauth2-token")),
+    wikibot.blood.Upload.LiveAt("https://commons.wikimedia.org/w/api.php", "mybot/1.0 (me@example.org)", .Some("oauth2-token")),
+    http.Client.Live, tls.awslc.Sys, tls.awslc.Live
+} {
+    let small = wikibot.blood.upload_file("File:Example.jpg", data, "Upload test", false) ?
+    let big = wikibot.blood.upload_file_chunked("File:Big.jpg", big_data, "Upload test", 4194304, false) ?
+    let rotated = wikibot.blood.rotate_file("File:Example.jpg", 90, "") ?
+}
+```
+
+(With environment configuration use `wikibot.blood.Wiki.Live` and `wikibot.blood.Upload.Live` instead; remember `Upload.Live` is Bearer-only and does not retry or sign OAuth 1.0a. `Upload.LiveAt` and `Wiki.LiveAt` need only `http.Client`; the provide block above also supplies the TLS backend used by `http.Client.Live`.)
 
 ## Wikidata (v0.8)
 
-v0.8 adds Wikidata entity term reads and label/description setters in `wikidata.blood`. Every function declares `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`, so it works with `Wiki.Live`, `Wiki.LiveAt`, `Wiki.Fake` and your own layers. Point the layer at Wikidata with `Wiki.LiveAt("https://www.wikidata.org/w/api.php", ua, token)` or by setting `WIKI_API_BASE` to Wikidata's API URL.
+v0.8 adds Wikidata entity term reads and label/description setters in `wikidata.blood`. The post-1.0 work adds `Item`/`Property` models, claims with qualifiers, references and ranks (`wikidata_claims.blood`), and Lexeme/Form/Sense models (`wikidata_lexemes.blood`). Every function declares `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`, so it works with `Wiki.Live`, `Wiki.LiveAt`, `Wiki.Fake` and your own layers. Point the layer at Wikidata with `Wiki.LiveAt("https://www.wikidata.org/w/api.php", ua, token)` or by setting `WIKI_API_BASE` to Wikidata's API URL. Writes fetch a CSRF token from `edit_token()` themselves.
 
 | You want to... | Write | Returns |
 |---|---|---|
@@ -745,10 +854,13 @@ v0.8 adds Wikidata entity term reads and label/description setters in `wikidata.
 | Entity descriptions (all languages) | `wikibot.blood.wd_descriptions("Q42")` | `Vec<wikibot.blood.Description>` (`lang`, `value`) |
 | Entity aliases (flattened across languages) | `wikibot.blood.wd_aliases("Q42")` | `Vec<wikibot.blood.Alias>` (`lang`, `value`) |
 | Entity sitelinks | `wikibot.blood.wd_sitelinks("Q42")` | `Vec<wikibot.blood.Sitelink>` (`site`, `title`) |
+| A whole item (terms as one model) | `wikibot.blood.wd_item("Q42")` | `Option<wikibot.blood.Item>` |
+| A whole property (datatype + terms) | `wikibot.blood.wd_property("P31")` | `Option<wikibot.blood.Property>` |
 | Set a label | `wikibot.blood.wd_set_label("Q42", "en", "Douglas Adams")` | `bool` |
 | Set a description | `wikibot.blood.wd_set_description("Q42", "en", "English writer and humorist")` | `bool` |
 
 - **Reads** (`GET action=wbgetentities`): `wd_labels` sends `props=labels`, `wd_descriptions` sends `props=descriptions`, `wd_aliases` sends `props=aliases` (flattened across languages, one `Alias` per term), `wd_sitelinks` sends `props=sitelinks` (`site` falls back to the map key when the entry omits it). A missing entity (or one with no values for that prop) returns an empty `Vec`.
+- `wd_item(id)` sends `props=labels|descriptions|aliases|sitelinks` and returns `Option<Item>` (`id`, `labels`, `descriptions`, `aliases`, `sitelinks`); `wd_property(id)` also requests `datatype` and returns `Option<Property>` (`id`, `datatype`, terms). A missing entity (or one absent from the response) returns `.None`; `wd_item`/`wd_property` fall back to the requested id when the entity omits `id`, and missing term maps become empty `Vec`s (`datatype` becomes `""`).
 - **Writes** (`POST action=wbeditentity` with a CSRF token from `edit_token()`): `wd_set_label` sends `data` JSON `{"labels":{"<lang>":{"language":"<lang>","value":"<value>"}}}` and `wd_set_description` sends the same with `"descriptions"`. The value is JSON-encoded, so quotes and backslashes are escaped. An empty `lang` fails with `WikiError.ApiError { code: "bad-lang", .. }`; a response without an `entity` object fails with `WikiError.ApiError { code: "no-entity", .. }`. Both return `true` on success.
 
 ```rust
@@ -757,6 +869,8 @@ provide { wikibot.blood.Wiki.LiveAt("https://www.wikidata.org/w/api.php", "mybot
     let descriptions = wikibot.blood.wd_descriptions("Q42") ?
     let aliases = wikibot.blood.wd_aliases("Q42") ?
     let sitelinks = wikibot.blood.wd_sitelinks("Q42") ?
+    let item = wikibot.blood.wd_item("Q42") ?
+    let prop = wikibot.blood.wd_property("P31") ?
     let ok = wikibot.blood.wd_set_label("Q42", "en", "Douglas Adams") ?
     let ok2 = wikibot.blood.wd_set_description("Q42", "en", "English writer and humorist") ?
 }
@@ -768,11 +882,106 @@ Or keep `Wiki.Live` and point it at Wikidata through the environment:
 WIKI_API_BASE="https://www.wikidata.org/w/api.php" blood run
 ```
 
-**Not yet implemented (planned):** claims add/remove/change, qualifiers, references, ranks, and Lexeme/Form/Sense models. (SPARQL SELECT queries ship in v1.0 â€” see [SPARQL](#sparql-sparqlblood) below.) See [ROADMAP.md](ROADMAP.md).
+### Claims, qualifiers, references and ranks (`wikidata_claims.blood`)
+
+`wikibot.blood.Claim` is `{ id, property, rank, snaktype, value, datatype, qualifiers_json, references_json, raw_json }` with `wikibot.blood.Claim.new()` returning an empty placeholder. `value` is the JSON-encoded `mainsnak.datavalue.value` (or `""` for `somevalue`/`novalue`), `datatype` is `datavalue.type` (or `""`), `qualifiers_json` is the compact qualifiers object (`"{}"` when absent), `references_json` is the compact references array (`"[]"` when absent), and `raw_json` is the complete claim JSON suitable for `wbsetclaim`. The argument models all have `.new()` empty placeholders:
+
+- `wikibot.blood.SnakSpec` — `{ snaktype, value_json }`. `snaktype` must be `value`, `novalue` or `somevalue` (else `ApiError { code: "bad-snaktype" }`); `value_json` is required (non-blank) when `snaktype == "value"` (else `bad-value`) and is ignored/not sent otherwise.
+- `wikibot.blood.QualifierPatch` — `{ snakhash, snaktype, value_json }`. An empty `snaktype` leaves the type unchanged; a non-empty one must be valid; an empty `value_json` sends no value.
+- `wikibot.blood.ReferencePatch` — `{ reference_hash, snaks_json }`.
+
+| You want to... | Write | Returns |
+|---|---|---|
+| All claims of an entity | `wikibot.blood.wd_get_claims("Q42")` | `Vec<wikibot.blood.Claim>` |
+| Claims of one property | `wikibot.blood.wd_get_claims_for("Q42", "P31")` | `Vec<wikibot.blood.Claim>` |
+| One claim by GUID | `wikibot.blood.wd_get_claim(claim_id)` | `Option<wikibot.blood.Claim>` |
+| Add a claim | `wikibot.blood.wd_add_claim("Q42", "P31", wikibot.blood.SnakSpec { snaktype: "value", value_json: value_json }, "summary")` | `str` (new GUID) |
+| Remove a claim | `wikibot.blood.wd_remove_claim(claim_id, "summary")` | `bool` |
+| Change a claim's value | `wikibot.blood.wd_set_claim_value(claim_id, snak, "summary")` | `bool` |
+| Add a qualifier | `wikibot.blood.wd_add_qualifier(claim_id, property, snak, "summary")` | `bool` |
+| Update an existing qualifier | `wikibot.blood.wd_set_qualifier(claim_id, patch, "summary")` | `bool` |
+| Remove a qualifier | `wikibot.blood.wd_remove_qualifier(claim_id, qualifier_hash, "summary")` | `bool` |
+| Add a reference | `wikibot.blood.wd_add_reference(claim_id, snaks_json, "summary")` | `bool` |
+| Replace a reference | `wikibot.blood.wd_set_reference(claim_id, patch, "summary")` | `bool` |
+| Remove a reference | `wikibot.blood.wd_remove_reference(claim_id, reference_hash, "summary")` | `bool` |
+| Change a claim's rank | `wikibot.blood.wd_set_claim_rank(claim_id, "preferred", "summary")` | `bool` |
+
+- `wd_get_claims` sends `entity` with `props=references` to `wbgetclaims` and flattens claims across properties in map iteration order; `wd_get_claims_for` adds `property`; `wd_get_claim` sends the claim GUID as `claim`. Empty responses give an empty `Vec` / `.None`. The decoder accepts a property map of claim arrays, a single claim object, and a top-level `claim` object or array.
+- `wd_add_claim` validates the `SnakSpec`, POSTs `wbcreateclaim` with `entity`, `snaktype`, `property`, `value` only when `snaktype == "value"`, optional `summary` (only when non-empty) and a CSRF token, and returns the new claim GUID. It fails `ApiError { code: "no-claim", .. }` when the response has no claim id.
+- `wd_set_claim_value` POSTs `wbsetclaimvalue` with `claim`, `snaktype`, optional `value`, optional `summary` and token; `wd_add_qualifier` POSTs `wbsetqualifier` with `claim`, `property`, `snaktype`, optional `value`, optional `summary` and token; `wd_set_qualifier` POSTs `wbsetqualifier` with `claim`, `snakhash`, optional `snaktype`/`value`, optional `summary` and token; `wd_remove_qualifier` POSTs `wbremovequalifiers` with `claim`, `qualifiers` (the hash), optional `summary` and token.
+- `wd_add_reference` POSTs `wbsetreference` with `statement`, `snaks` (JSON object mapping property IDs to snak arrays), optional `summary` and token; `wd_set_reference` adds `reference` (the hash) from `ReferencePatch`; `wd_remove_reference` POSTs `wbremovereferences` with `statement`, `references` (the hash), optional `summary` and token.
+- `wd_set_claim_rank` validates `rank` is `preferred`, `normal` or `deprecated` (else `ApiError { code: "bad-rank" }`), fetches the full statement with `wd_get_claim`, replaces its `rank` field while preserving all other fields (`mainsnak`, qualifiers, references), and POSTs `wbsetclaim` with the full claim JSON as `claim`, optional `summary` and token. A missing claim fails `no-claim`.
+- Every write requires a truthy `success` in the response; a missing/false success fails with the matching `ApiError` code: `remove-failed`, `set-value-failed`, `add-qualifier-failed`, `set-qualifier-failed`, `remove-qualifier-failed`, `add-reference-failed`, `set-reference-failed`, `remove-reference-failed` or `set-rank-failed`. All write functions return `true` on success. `summary` is sent only when non-empty.
+
+```rust
+// Layers as in the Wikidata provide block above (Wiki.LiveAt or Wiki.Live pointed at Wikidata).
+let claims = wikibot.blood.wd_get_claims("Q42") ?
+let snak = wikibot.blood.SnakSpec { snaktype: "value", value_json: "{\"entity-type\":\"item\",\"id\":\"Q5\",\"numeric-id\":5}" }
+let new_claim = wikibot.blood.wd_add_claim("Q42", "P31", snak, "add instance of human") ?
+let ok = wikibot.blood.wd_set_claim_rank(new_claim, "preferred", "") ?
+let qpatch = wikibot.blood.QualifierPatch.new()
+qpatch.snakhash = qualifier_hash
+qpatch.snaktype = "value"
+qpatch.value_json = "\"Q123\""
+let qok = wikibot.blood.wd_set_qualifier(new_claim, qpatch, "update qualifier") ?
+let rpatch = wikibot.blood.ReferencePatch { reference_hash: ref_hash, snaks_json: "{\"P854\":[{\"snaktype\":\"value\",\"property\":\"P854\",\"datatype\":\"url\",\"datavalue\":{\"value\":\"https://example.org\",\"type\":\"string\"}}]}" }
+let rok = wikibot.blood.wd_set_reference(new_claim, rpatch, "update reference") ?
+```
+
+### Lexemes, forms and senses (`wikidata_lexemes.blood`)
+
+- `wikibot.blood.Lexeme` — `{ id, language, lexical_category, lemmas: Vec<Label>, forms: Vec<Form>, senses: Vec<Sense> }` (`.new()` empty placeholder).
+- `wikibot.blood.Form` — `{ id, representations: Vec<Label>, grammatical_features: Vec<str> }` (`.new()`).
+- `wikibot.blood.Sense` — `{ id, glosses: Vec<Label> }` (`.new()`).
+
+| You want to... | Write | Returns |
+|---|---|---|
+| A lexeme with lemmas, forms and senses | `wikibot.blood.wd_lexeme("L42")` | `Option<wikibot.blood.Lexeme>` |
+| One form by id (`L42-F1`) | `wikibot.blood.wd_form("L42-F1")` | `Option<wikibot.blood.Form>` |
+| One sense by id (`L42-S1`) | `wikibot.blood.wd_sense("L42-S1")` | `Option<wikibot.blood.Sense>` |
+| A lexeme's lemmas | `wikibot.blood.wd_lexeme_lemmas("L42")` | `Vec<wikibot.blood.Label>` |
+| A lexeme's forms | `wikibot.blood.wd_lexeme_forms("L42")` | `Vec<wikibot.blood.Form>` |
+| A lexeme's senses | `wikibot.blood.wd_lexeme_senses("L42")` | `Vec<wikibot.blood.Sense>` |
+
+The three readers send `GET action=wbgetentities` with `ids=<id>` and **no `props`** (per-entity props such as `forms` are not accepted for lexeme fields); a missing entity or an absent response entry returns `.None`. The convenience readers return an empty `Vec` when the lexeme is missing. There are no dedicated Lexeme write helpers; use `Wiki.request_post` with your token if you need to edit lexemes. (SPARQL SELECT queries ship in v1.0 — see [SPARQL](#sparql-sparqlblood) below.)
+
+## OAuth grants (scopes)
+
+`wikibot.blood` ships the MediaWiki OAuth grant (scope) catalogue as pure data in `grants.blood` (no `Wiki` service, no effects). It helps you choose least-privilege grants when registering an OAuth 1.0a or OAuth 2.0 consumer and shows which library helpers match each grant. See [OAUTH_GRANTS.md](OAUTH_GRANTS.md) for the full reference: 37 grants across six categories, risk ratings, descriptions and matching helpers.
+
+`wikibot.blood.OAuthGrant` is `{ id, category, name, risk, description, functions }` (derives `std.Json`, `std.Eq`); `wikibot.blood.OAuthGrant.new()` returns an empty placeholder (`""` fields, empty `functions`). `risk` is `""`, `"vandalism"`, `"security"` or `"internal"`. `id` is a stable lowercase slug derived from the display name (for example `"basic-rights"`, `"edit-existing-pages"`), **not** an official MediaWiki internal grant ID.
+
+| You want to... | Write | Returns |
+|---|---|---|
+| All grants (37) | `wikibot.blood.oauth_grants()` | `Vec<wikibot.blood.OAuthGrant>` |
+| The six categories in order | `wikibot.blood.oauth_grant_categories()` | `Vec<str>` |
+| Grants in one category | `wikibot.blood.oauth_grants_in("Editing")` | `Vec<wikibot.blood.OAuthGrant>` |
+| Look up by exact display name | `wikibot.blood.oauth_grant("Edit existing pages")` | `Option<wikibot.blood.OAuthGrant>` |
+| Look up by slug id | `wikibot.blood.oauth_grant_by_id("basic-rights")` | `Option<wikibot.blood.OAuthGrant>` |
+| Risk rating for a display name | `wikibot.blood.oauth_grant_risk("Edit protected pages")` | `Option<str>` |
+| Number of catalogued grants | `wikibot.blood.oauth_grant_count()` | `u64` (37) |
+| Empty `OAuthGrant` placeholder | `wikibot.blood.OAuthGrant.new()` | `wikibot.blood.OAuthGrant` |
+
+- `oauth_grant_categories()` returns the six categories in documentation order: `Read & basic`, `Editing`, `Files`, `Patrol & moderation`, `Account & misc`, `Global & advanced`.
+- `oauth_grants_in(category)` filters by exact category name and preserves catalogue order; an unknown or empty category returns an empty `Vec`.
+- `oauth_grant(name)` matches the exact display name; `oauth_grant_by_id(id)` matches the exact slug id; both return `.None` when unknown.
+- `oauth_grant_risk(name)` returns `.Some("")` for a known grant with no risk rating, `.Some("vandalism")`, `.Some("security")` or `.Some("internal")` for a flagged grant, and `.None` for an unknown name.
+- `oauth_grant_count()` is always `37`. Counts: 37 grants total — Read & basic 5, Editing 8, Files 2, Patrol & moderation 10, Account & misc 6, Global & advanced 6. Risk ratings: 9 `vandalism`, 10 `security`, 2 `internal`, and 16 with no risk rating.
+- Grants only limit what a token is allowed to attempt; they never add on-wiki rights. Request only the grants your bot needs.
+
+```rust
+let all = wikibot.blood.oauth_grants()
+let cats = wikibot.blood.oauth_grant_categories()
+let editing = wikibot.blood.oauth_grants_in("Editing")
+let grant = wikibot.blood.oauth_grant("Edit existing pages")
+let by_id = wikibot.blood.oauth_grant_by_id("basic-rights")
+let risk = wikibot.blood.oauth_grant_risk("Edit protected pages") // .Some("vandalism")
+let count = wikibot.blood.oauth_grant_count() // 37
+```
 
 ## Reliability & scale (v0.9)
 
-v0.9 adds pure resilience helpers in `reliability.blood` and multi-site / family helpers in `sites.blood`. Both modules are deterministic **pure functions**: no `Wiki` service, no network, no `needs`/`fails`. They are building blocks you call from your own request loop or layer; retries/backoff/maxlag are **not** yet wired into `Wiki.Live` (see [ROADMAP.md](ROADMAP.md)).
+v0.9 adds pure resilience helpers in `reliability.blood` and multi-site / family helpers in `sites.blood`. Both modules are deterministic **pure functions**: no `Wiki` service, no network, no `needs`/`fails`. The resilience helpers are no longer only building blocks: `Wiki.Live` and `Wiki.LiveConfig` now apply retries, backoff, `Retry-After`, `maxlag` and the fixed minimum interval using the same rules (`reliability.blood` gained `should_retry_api_code`, `retry_delay_with_after` and `maxlag_params`). See [Configuration, logging and throttling](#configuration-logging-and-throttling-post-10) for the live layer behavior and environment variables.
 
 ### Retry, backoff, `Retry-After` and maxlag (`reliability.blood`)
 
@@ -783,12 +992,18 @@ v0.9 adds pure resilience helpers in `reliability.blood` and multi-site / family
 | Is an HTTP status worth retrying? | `wikibot.blood.is_retryable_status(status)` | `bool` |
 | Parse a `Retry-After` header | `wikibot.blood.retry_after_seconds(value)` | `Option<u64>` (seconds) |
 | Is replication lag within `maxlag`? | `wikibot.blood.maxlag_ok(lag_seconds, maxlag_seconds)` | `bool` |
+| Is a MediaWiki API error code retryable? | `wikibot.blood.should_retry_api_code(code)` | `bool` |
+| Delay with an optional `Retry-After` floor | `wikibot.blood.retry_delay_with_after(attempt, base_ms, max_ms, retry_after)` | `u64` (milliseconds) |
+| Add a `maxlag` parameter when enabled | `wikibot.blood.maxlag_params(params, maxlag_seconds)` | `Vec<(str, str)>` |
 
 - `retry_delay_ms(attempt, base_ms, max_ms)` returns `min(max_ms, base_ms * 2^(attempt - 1))`. `attempt` is 1-based; `attempt` 0 is treated like 1. Arithmetic is saturating: large attempt numbers clamp to `max_ms` instead of overflowing. A zero `base_ms` yields `0`, and when `max_ms < base_ms` the cap wins (`max_ms`).
 - `retry_plan(attempts, base_ms, max_ms)` returns the delays for attempts `1..=attempts` (for example `retry_plan(3, 1000, 60000)` is `[1000, 2000, 4000]`). `attempts == 0` yields an empty `Vec`.
 - `is_retryable_status(status)` is `true` for `408`, `429`, `500`, `502`, `503`, `504`, and `false` for every other code.
 - `retry_after_seconds(value)` parses an integer-seconds `Retry-After` header (surrounding whitespace and leading zeros allowed; `"0"` is `.Some(0)`). HTTP-date values, empty input, negatives, non-numeric or out-of-range values return `.None`.
 - `maxlag_ok(lag_seconds, maxlag_seconds)` is `lag_seconds <= maxlag_seconds` (MediaWiki only errors when lag exceeds maxlag); a negative lag is always ok.
+- `should_retry_api_code(code)` is `true` only for `"maxlag"` and `"ratelimited"`; other codes (including `"readonly"` and auth errors) are not retried at this layer.
+- `retry_delay_with_after(attempt, base_ms, max_ms, retry_after: Option<str>)` starts from `retry_delay_ms(attempt, base_ms, max_ms)` and, when `retry_after` is `.Some(value)` parseable by `retry_after_seconds`, raises the floor to `min(seconds * 1000, max_ms)`: the result is `max(backoff, min(retry_after_ms, max_ms))`, never above `max_ms`. Absent or unparsable hints (for example an HTTP-date) leave the backoff unchanged.
+- `maxlag_params(params, maxlag_seconds)` returns `params` with `("maxlag", "${maxlag_seconds}")` appended when `maxlag_seconds > 0` and no `maxlag` key is already present; a zero value or an existing `maxlag` parameter leaves the list unchanged (never duplicated or overwritten).
 
 ```rust
 // Exponential backoff plan: 1s, 2s, 4s, 8s, ... capped at 60s.
@@ -806,6 +1021,11 @@ if wikibot.blood.is_retryable_status(429) {
 
 // Before a write, check replication lag against a 5s budget.
 let ok = wikibot.blood.maxlag_ok(lag_seconds, 5)
+
+// Combine backoff with Retry-After, decide retryable API codes, and add maxlag.
+let wait = wikibot.blood.retry_delay_with_after(1, 500, 30000, .Some("5")) // 5000
+let retry_api = wikibot.blood.should_retry_api_code("maxlag")              // true
+let params = wikibot.blood.maxlag_params([("titles", "Blood")], 5)         // adds ("maxlag", "5")
 ```
 
 ### Sites and families (`sites.blood`)
@@ -820,9 +1040,9 @@ let ok = wikibot.blood.maxlag_ok(lag_seconds, 5)
 | Empty `WikiSite` placeholder | `wikibot.blood.WikiSite.new()` | `wikibot.blood.WikiSite` |
 
 - `WikiSite` is `{ name: str, api_base: str }` (derives `std.Json` and `std.Eq`; `wikibot.blood.WikiSite.new()` returns an empty placeholder with `""` fields).
-- `wikipedia(lang)` trims the language code and returns `name = "<lang>.wikipedia.org"`, `api_base = "https://<lang>.wikipedia.org/w/api.php"` (e.g. `wikipedia("  fr ")` â†’ `fr.wikipedia.org`).
-- `wikidata()` â†’ `www.wikidata.org`, `commons()` â†’ `commons.wikimedia.org`, `metawiki()` â†’ `meta.wikimedia.org`, each with `api_base = "https://<host>/w/api.php"`.
-- `api_base_from_page_url(url)` keeps the scheme and host and appends `/w/api.php`, so `https://test.wikipedia.org/wiki/Main_Page` â†’ `https://test.wikipedia.org/w/api.php`; already-API URLs have their query string stripped (`https://en.wikipedia.org/w/api.php?action=query` â†’ `https://en.wikipedia.org/w/api.php`); `/w/index.php?...` and host-only URLs collapse the same way; a scheme-relative `//host/...` URL is treated as `https:`; a schemeless input (no `://`) is returned unchanged (trimmed).
+- `wikipedia(lang)` trims the language code and returns `name = "<lang>.wikipedia.org"`, `api_base = "https://<lang>.wikipedia.org/w/api.php"` (e.g. `wikipedia("  fr ")` → `fr.wikipedia.org`).
+- `wikidata()` → `www.wikidata.org`, `commons()` → `commons.wikimedia.org`, `metawiki()` → `meta.wikimedia.org`, each with `api_base = "https://<host>/w/api.php"`.
+- `api_base_from_page_url(url)` keeps the scheme and host and appends `/w/api.php`, so `https://test.wikipedia.org/wiki/Main_Page` → `https://test.wikipedia.org/w/api.php`; already-API URLs have their query string stripped (`https://en.wikipedia.org/w/api.php?action=query` → `https://en.wikipedia.org/w/api.php`); `/w/index.php?...` and host-only URLs collapse the same way; a scheme-relative `//host/...` URL is treated as `https:`; a schemeless input (no `://`) is returned unchanged (trimmed).
 
 Use a site object with `Wiki.LiveAt` to target a specific family without reading `WIKI_API_BASE`:
 
@@ -842,7 +1062,98 @@ let c = wikibot.blood.commons()       // https://commons.wikimedia.org/w/api.php
 let meta = wikibot.blood.metawiki()   // https://meta.wikimedia.org/w/api.php
 ```
 
-**Not yet implemented (planned):** wiring retries/backoff/`maxlag` into `Wiki.Live`, throttling/rate limiting, user-config-style configuration and logging, and a richer error taxonomy (`SpamblacklistError`, `CaptchaError`, readonly, rate limit). See [ROADMAP.md](ROADMAP.md).
+Retries/backoff/`maxlag`/minimum-interval throttling are wired into `Wiki.Live` and `Wiki.LiveConfig`, and the richer error taxonomy (`SpamblacklistError`, `CaptchaError`, `ReadOnly`, `RateLimited`) is mapped in `rest.blood`; see [Configuration, logging and throttling](#configuration-logging-and-throttling-post-10) and [Errors](#errors) below. A shared sliding limiter is available through `wikibot.blood.Wiki.Throttled(limiter)`.
+
+## Configuration, logging and throttling (post-1.0)
+
+### `WikiConfig`
+
+`wikibot.blood.WikiConfig` is plain data gathered from environment-style `(key, value)` pairs (or from `std.sys.Env`). It derives `std.Json` and `std.Eq`, so a config can be encoded/decoded round-trip. `wikibot.blood.WikiConfig.new()` returns the defaults:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `api_base` | `wikibot.blood.DEFAULT_API_BASE` (`https://en.wikipedia.org/w/api.php`) | MediaWiki API endpoint |
+| `user_agent` | `wikibot.blood.DEFAULT_USER_AGENT` (`wikibot.blood/1.0.0 (...)`) | `User-Agent` header |
+| `access_token` | `None` | OAuth 2.0 bearer token (`.Some(token)` when set) |
+| `oauth1` | `None` | `Option<OAuth1Credentials>`; `.Some(...)` only when all four OAuth 1.0a values are non-empty |
+| `oauth1_incomplete` | `false` | `true` when some but not all four OAuth 1.0a values are set |
+| `max_retries` | `2` | Retries after the first attempt (`0` disables retries) |
+| `retry_base_ms` | `500` | Base for exponential backoff |
+| `retry_max_ms` | `30000` | Cap for backoff and `Retry-After` |
+| `maxlag_seconds` | `0` | `0` = maxlag off; `> 0` adds `maxlag=<seconds>` to requests |
+| `min_interval_ms` | `0` | `0` = off; otherwise sleep this many ms before every request (fixed spacing) |
+| `log_level` | `"silent"` | One of `silent`, `error`, `info`, `debug` |
+
+The recognized environment variable names are the `ENV_*` constants in `wikibot/config.blood`; see the [Environment variables reference](#environment-variables-reference) for all thirteen names, defaults and behavior.
+
+- `wikibot.blood.config_from_pairs(pairs: Vec<(str, str)>) -> WikiConfig` is pure (no `std.sys.Env`). It recognizes the `WIKI_*` keys, applies values in order and the **last non-empty value wins**; an empty value counts as unset and keeps the default (or an earlier non-empty value). Invalid numbers (empty/blank, malformed, negative, or overflowing) fall back to the default; valid numbers allow surrounding whitespace and `0` (for example `" 0 "` or `"\t12 "`). `WIKI_LOG` is trimmed; valid lower-case levels are `silent`, `error`, `info`, `debug`, and any unknown/uppercase value becomes `"silent"`. The four `WIKI_OAUTH1_*` values are all-or-nothing: all four non-empty sets `oauth1` to `.Some(...)` and `oauth1_incomplete` to `false`; none leaves both off; a partial set leaves `oauth1` as `.None` and sets `oauth1_incomplete = true` so layers reject it.
+- `wikibot.blood.config_from_env() -> WikiConfig` declares `needs { std.sys.Env }`, reads every recognized `WIKI_*` variable non-emptily (exported-but-empty counts as unset), and builds the config through `config_from_pairs`.
+
+### `Wiki.LiveConfig(config)`
+
+`wikibot.blood.Wiki.LiveConfig(config)` is a live `Wiki` layer driven by an explicit `WikiConfig` instead of environment variables. It declares `needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }` and **never reads `std.sys.Env`**. It uses `config.api_base` and `config.user_agent`; signs OAuth 1.0a from `config.oauth1` when `.Some(...)` (taking precedence over `config.access_token`), otherwise sends `config.access_token` as Bearer when non-empty, otherwise makes anonymous requests; fails `WikiError.ApiError { code: "bad-oauth1-config", ... }` when `config.oauth1_incomplete` is true; and applies `config.maxlag_seconds`, `config.max_retries`, `config.retry_base_ms`, `config.retry_max_ms` through the same retry/backoff path as `Wiki.Live`. `config.min_interval_ms` sleeps that many milliseconds before every request (fixed spacing; use `Wiki.Throttled` for a shared sliding limiter). When logging is enabled by `config.log_level`, each GET/POST logs `[info] GET action` / `[info] POST action` to stderr via `std.sys.Stdio.eprintln` before the request runs.
+
+```rust
+// Layers as in the first script, replacing Wiki.Live with Wiki.LiveConfig.
+// LiveConfig additionally needs std.sys.Clock, std.sys.Random and std.sys.Stdio
+// (plus http.Client and a TLS backend for HTTP).
+let config = wikibot.blood.WikiConfig.new()
+config.api_base = "https://commons.wikimedia.org/w/api.php"
+config.log_level = "info"
+let content = wikibot.blood.page_content("Main Page") ?
+```
+
+`wikibot.blood.Wiki.Live` reads the same retry/maxlag/throttle settings from the environment on each call (`WIKI_MAX_RETRIES` default `2`, `WIKI_RETRY_BASE_MS` default `500`, `WIKI_RETRY_MAX_MS` default `30000`, `WIKI_MAXLAG` default `0`, `WIKI_MIN_INTERVAL_MS` default `0`) and applies the same rules. It retries, up to `max_retries` times after the first attempt, on HTTP statuses `408`, `429`, `500`, `502`, `503`, `504` and on HTTP 2xx responses whose body carries a MediaWiki API error with code `maxlag` or `ratelimited`. Before retry `attempt` it sleeps `retry_delay_with_after(attempt, retry_base_ms, retry_max_ms, Retry-After)`, so an integer `Retry-After` header is honored as a floor capped at `retry_max_ms`; HTTP-date or unparsable values leave the exponential backoff unchanged. Every attempt builds a fresh request (and, for OAuth 1.0a, a fresh nonce and timestamp, so retries re-sign). Non-retryable HTTP statuses and transport/header failures fail immediately; when retries are exhausted for a retryable HTTP status the final status fails with `HttpError`, while exhausted `maxlag`/`ratelimited` API errors return the final 2xx body so the caller maps it through `decode_body` (for example to `WikiError.RateLimited`). `WIKI_MAXLAG > 0` appends `maxlag=<seconds>` via `maxlag_params` (never duplicating an existing `maxlag`). `WIKI_MIN_INTERVAL_MS` sleeps a fixed interval before every request; it is not a shared sliding limiter across concurrent callers — use `Wiki.Throttled` for that. `Wiki.Live` **ignores `WIKI_LOG`**; use `Wiki.LiveConfig` when you want config-driven logging. `Wiki.LiveAt` remains Bearer-only and one-shot (no retries, backoff, maxlag, OAuth 1.0a or logging), and `Upload.Live`/`Upload.LiveAt` apply no retries or OAuth 1.0a either.
+
+### Logging helpers (`logging.blood`, pure)
+
+- `wikibot.blood.log_level_rank(level: str) -> u64`: `silent` 0, `error` 1, `info` 2, `debug` 3; any other string (including `""`, `"warn"`, `"DEBUG"`) ranks 0 like `silent`.
+- `wikibot.blood.log_enabled(config: WikiConfig, level: str) -> bool`: a message level is enabled when it is one of `error`, `info`, `debug` and its rank is at most `log_level_rank(config.log_level)`. `error` logs errors only, `info` logs errors and info, `debug` logs all three, and `silent` (or an unknown configured level) logs nothing. An unknown message level is never enabled, even under `debug`.
+- `wikibot.blood.log_line(config: WikiConfig, level: str, message: str) -> Option<str>`: returns `"[level] message"` when logging at `level` is enabled under `config`, otherwise `.None`. The message text is kept verbatim.
+- `wikibot.blood.log_request(config: WikiConfig, method: str, action: str) -> Option<str>`: convenience for request lines at level `info` — `"[info] METHOD action"` (for example `"[info] GET query"`, `"[info] POST edit"`) when info logging is enabled, otherwise `.None`.
+
+### Rate limiting and throttling (`throttle.blood`)
+
+`wikibot.blood.RateLimiter` is `{ min_interval_ms: u64, next_allowed_ms: u64 }` (derives `std.Eq`, `Copy`), where `next_allowed_ms` is the earliest monotonic time in milliseconds at which the next request may start (`0` means no reservation yet).
+
+- `wikibot.blood.RateLimiter.new(min_interval_ms) -> RateLimiter` creates a limiter with that interval and `next_allowed_ms == 0`.
+- `wikibot.blood.RateLimiter.reserve(mut limiter, now_ms) -> u64` reserves one slot at monotonic time `now_ms`, mutates the limiter, and returns how many milliseconds to wait: the slot starts at `max(now_ms, next_allowed_ms)`, the wait is `start - now_ms` (`0` when free), and `next_allowed_ms` becomes `start + min_interval_ms` (saturating at `std.u64.MAX`). With `min_interval_ms == 0` and no future reservation the wait is `0` (a manually constructed limiter with a future `next_allowed_ms` still waits until that slot); back-to-back calls reserve successive intervals from the previous reservation, not from the current time, so a caller that starts early still advances the schedule by one interval.
+- `wikibot.blood.new_rate_limiter(min_interval_ms) -> std.sync.Shared<std.sync.Mutex<RateLimiter>>` returns a shared, mutex-protected limiter for concurrent callers and `Wiki.Throttled`.
+- `wikibot.blood.sleep_ms(ms: u64) needs { std.sys.Clock }` sleeps for `ms` milliseconds on `std.sys.Clock`; zero returns at once, and values too large for `std.time.millis` (above about 292 years) are capped so the nanosecond conversion cannot overflow.
+- `wikibot.blood.Wiki.Throttled(limiter)` is a forwarding `Wiki` layer declaring `needs { Wiki, std.sys.Clock } fails { WikiError }`. It forwards both `Wiki.request` and `Wiki.request_post` to the enclosing `Wiki` layer after reserving a slot at the current `std.sys.Clock.now()` milliseconds and sleeping the returned wait; `min_interval_ms == 0` never sleeps.
+
+```rust
+let limiter = wikibot.blood.new_rate_limiter(1000)
+// Provide wikibot.blood.Wiki.Throttled(limiter) around your inner Wiki layer.
+// Layers as in the first script (inner Wiki, http.Client/TLS), plus std.sys.Clock;
+// Throttled needs the inner Wiki and std.sys.Clock for sleep_ms:
+// provide { wikibot.blood.Wiki.Throttled(limiter), wikibot.blood.Wiki.Live, http.Client.Live, tls.awslc.Sys, tls.awslc.Live } {
+let content = wikibot.blood.page_content("Main Page") ?
+```
+
+`Wiki.Live` and `Wiki.LiveConfig` only apply the fixed `min_interval_ms` sleep; `Wiki.Throttled` is the shared sliding limiter to wrap an inner `Wiki` layer.
+
+## Environment variables reference
+
+All recognized variables use the `WIKI_*` names exposed as `ENV_*` constants in `wikibot/config.blood`. Exported-but-empty values count as unset in `Wiki.Live`, `Upload.Live` and `config_from_env`; in `config_from_pairs`, an empty value likewise keeps the default or an earlier non-empty value.
+
+| Variable | Constant | Default | Notes |
+|---|---|---|---|
+| `WIKI_API_BASE` | `ENV_API_BASE` | `DEFAULT_API_BASE` (`https://en.wikipedia.org/w/api.php`) | API endpoint for `Wiki.Live` and `Upload.Live` |
+| `WIKI_USER_AGENT` | `ENV_USER_AGENT` | `DEFAULT_USER_AGENT` (`wikibot.blood/1.0.0 (https://github.com/ItsNyoty/wikibot.blood)`) | `User-Agent` header |
+| `WIKI_ACCESS_TOKEN` | `ENV_ACCESS_TOKEN` | unset | OAuth 2.0 Bearer token; sent only when no complete OAuth 1.0a set is configured (and by `Upload.Live`, which is Bearer-only) |
+| `WIKI_OAUTH1_CONSUMER_KEY` | `ENV_OAUTH1_CONSUMER_KEY` | unset | OAuth 1.0a consumer key; all four `WIKI_OAUTH1_*` must be non-empty or none |
+| `WIKI_OAUTH1_CONSUMER_SECRET` | `ENV_OAUTH1_CONSUMER_SECRET` | unset | OAuth 1.0a consumer secret |
+| `WIKI_OAUTH1_ACCESS_TOKEN` | `ENV_OAUTH1_ACCESS_TOKEN` | unset | OAuth 1.0a access token |
+| `WIKI_OAUTH1_ACCESS_TOKEN_SECRET` | `ENV_OAUTH1_ACCESS_TOKEN_SECRET` | unset | OAuth 1.0a access token secret |
+| `WIKI_MAX_RETRIES` | `ENV_MAX_RETRIES` | `2` | Retries after the first attempt (`0` disables); invalid numbers fall back to default |
+| `WIKI_RETRY_BASE_MS` | `ENV_RETRY_BASE_MS` | `500` | Base delay in milliseconds for exponential backoff |
+| `WIKI_RETRY_MAX_MS` | `ENV_RETRY_MAX_MS` | `30000` | Cap in milliseconds for backoff and `Retry-After` |
+| `WIKI_MAXLAG` | `ENV_MAXLAG` | `0` | `0` = off; when `> 0`, appends `maxlag=<seconds>` to requests |
+| `WIKI_MIN_INTERVAL_MS` | `ENV_MIN_INTERVAL_MS` | `0` | `0` = off; sleeps this many milliseconds before every request (`Wiki.Live`/`Wiki.LiveConfig`; fixed spacing) |
+| `WIKI_LOG` | `ENV_LOG` | `"silent"` | `silent`, `error`, `info` or `debug`; unknown values become `silent`. Read by `config_from_env`/`Wiki.LiveConfig`; **ignored by `Wiki.Live`** |
+
+Partial `WIKI_OAUTH1_*` configuration (some but not all four non-empty) sets `oauth1_incomplete = true` in `WikiConfig` and makes `Wiki.Live`/`Wiki.LiveConfig` fail with `WikiError.ApiError { code: "bad-oauth1-config", .. }`.
 
 ## v1.0 polish
 
@@ -887,7 +1198,7 @@ A lightweight MediaWiki XML dump page extractor. It is a small scanner, **not** 
 - `parse_dump(xml)` extracts every `<page> ... </page>` block in dump order. Missing numeric fields default to `0`; missing title or text defaults to `""`. `<page ...>` opening tags with attributes are matched; self-closing `<text ... />` yields an empty string. The first `<id>` in a page block is used as `pageid` (standard exports put the page id before `<revision>`). `dump_titles(xml)` returns just the decoded titles, in order.
 - `xml_unescape(text)` decodes the basic entities `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#039;` and `&amp;` in a single pass (so `&amp;lt;` becomes `&lt;`, not `<`). Unknown entities and hex numeric references are left as-is.
 
-**Limitations:** lightweight scanner, not full XML â€” `<page>` is matched literally (nested or commented `<page>` tags are not understood); content outside page blocks is ignored (including `<siteinfo>`); tag names are case-sensitive; markup inside `<text>` that looks like `</text>` ends the text early; an unclosed `<page>` block is skipped and scanning stops there; only basic entities are decoded.
+**Limitations:** lightweight scanner, not full XML — `<page>` is matched literally (nested or commented `<page>` tags are not understood); content outside page blocks is ignored (including `<siteinfo>`); tag names are case-sensitive; markup inside `<text>` that looks like `</text>` ends the text early; an unclosed `<page>` block is skipped and scanning stops there; only basic entities are decoded.
 
 ```rust
 let xml = "<page><title>A &amp; B</title><ns>0</ns><id>42</id><text>Hello &lt;world&gt;</text></page>"
@@ -907,8 +1218,8 @@ let decoded = wikibot.blood.xml_unescape("&quot;hi&quot;")  // "\"hi\""
 | Is this a MediaWiki UTC timestamp? | `wikibot.blood.mediawiki_timestamp_valid(value)` | `bool` |
 
 - `rfc3339_valid(value)` parses through `std.time.parse_rfc3339`; surrounding whitespace is **not** trimmed and makes the value invalid.
-- `rfc3339_normalize(value)` parses and formats the instant in UTC (`Z`), converting offsets and trimming fractional seconds (`2024-01-01T02:00:00+02:00` â†’ `.Some("2024-01-01T00:00:00Z")`; `2024-01-01T00:00:00.500Z` â†’ `.Some("2024-01-01T00:00:00.5Z")`). Malformed or out-of-range input gives `.None`.
-- `rfc3339_year(value)` reads the first four ASCII digits followed by `-`; `rfc3339_date(value)` returns the first ten bytes when they have the `YYYY-MM-DD` shape. Both are **shape-only** helpers â€” they do not check the month, day, time, timezone or calendar validity (use `rfc3339_valid` for that; `rfc3339_date("2024-99-99T00:00:00Z")` is `.Some("2024-99-99")`).
+- `rfc3339_normalize(value)` parses and formats the instant in UTC (`Z`), converting offsets and trimming fractional seconds (`2024-01-01T02:00:00+02:00` → `.Some("2024-01-01T00:00:00Z")`; `2024-01-01T00:00:00.500Z` → `.Some("2024-01-01T00:00:00.5Z")`). Malformed or out-of-range input gives `.None`.
+- `rfc3339_year(value)` reads the first four ASCII digits followed by `-`; `rfc3339_date(value)` returns the first ten bytes when they have the `YYYY-MM-DD` shape. Both are **shape-only** helpers — they do not check the month, day, time, timezone or calendar validity (use `rfc3339_valid` for that; `rfc3339_date("2024-99-99T00:00:00Z")` is `.Some("2024-99-99")`).
 - `mediawiki_timestamp_valid(value)` is true when `rfc3339_valid(value)` is true and the value ends with uppercase `Z`; offsets (`+02:00`), lowercase `z` and trailing whitespace are rejected.
 
 ```rust
@@ -932,10 +1243,10 @@ Title-string helpers for the Wikisource ProofreadPage extension; they build and 
 | Page number from a page title | `wikibot.blood.proofread_page_number(title)` | `Option<u64>` |
 | Index (book) name from a page title | `wikibot.blood.proofread_index_of(title)` | `Option<str>` |
 
-- `index_title("Example.djvu")` â†’ `"Index:Example.djvu"`; `page_title("Example.djvu", 5)` â†’ `"Page:Example.djvu/5"`.
+- `index_title("Example.djvu")` → `"Index:Example.djvu"`; `page_title("Example.djvu", 5)` → `"Page:Example.djvu/5"`.
 - `is_proofread_page(title)` is true only for an exact `"Page:"` prefix with a `"/"` somewhere after it (`"Index:Example.djvu"` is false).
-- `proofread_page_number(title)` requires the `"Page:"` prefix and parses the bytes after the **last** `"/"` as a non-empty unsigned decimal `u64` (`"Page:Example.djvu/05"` â†’ `.Some(5)`; `"Page:Example.djvu/abc"` or `"-1"` â†’ `.None`).
-- `proofread_index_of(title)` returns the text between `"Page:"` and the **last** `"/"`; it is `.None` for non-`Page:` titles, titles without a slash, or an empty index. The suffix after the slash need not be numeric (`"Page:Example.djvu/not-a-number"` â†’ `.Some("Example.djvu")`; `"Page:Foo/Bar/7"` â†’ `.Some("Foo/Bar")`).
+- `proofread_page_number(title)` requires the `"Page:"` prefix and parses the bytes after the **last** `"/"` as a non-empty unsigned decimal `u64` (`"Page:Example.djvu/05"` → `.Some(5)`; `"Page:Example.djvu/abc"` or `"-1"` → `.None`).
+- `proofread_index_of(title)` returns the text between `"Page:"` and the **last** `"/"`; it is `.None` for non-`Page:` titles, titles without a slash, or an empty index. The suffix after the slash need not be numeric (`"Page:Example.djvu/not-a-number"` → `.Some("Example.djvu")`; `"Page:Foo/Bar/7"` → `.Some("Foo/Bar")`).
 
 ```rust
 let title = wikibot.blood.page_title("Example.djvu", 5)      // "Page:Example.djvu/5"
@@ -981,7 +1292,7 @@ provide { http.Client.Host, tls.Unaudited, wikibot.blood.Sparql.Live("https://qu
 
 `Sparql.Live` is GET-only and `sparql_select` returns SELECT/SELECT-like bindings; it does not use `Wiki`'s `WIKI_API_BASE` environment variables. For tests without a network, provide your own `Sparql` layer (or `wikibot.blood.Sparql.Fake`, which always fails `no-fixture`).
 
-**Not yet implemented (planned):** POST queries / updates, SPARQL result `head` metadata helpers, and automatic retries for endpoint rate limits. See [ROADMAP.md](ROADMAP.md).
+**Current limitations (not implemented):** SPARQL POST queries / updates, SPARQL result `head` metadata helpers, and automatic retries for endpoint rate limits. See [ROADMAP.md](ROADMAP.md).
 
 ## API shapes: title-string helpers
 
@@ -1007,12 +1318,16 @@ match wikibot.blood.page_content("No such page xyzzy") {
 
 How API errors are handled:
 
-- **MediaWiki `{"error":{"code","info"}}` responses** are mapped by `wikibot.blood.api_error_to_wiki_error` (used by `wikibot.blood.decode_body` and every action) before decoding:
-  - `notloggedin`, `assertuserfailed`, `assertbotfailed` â†’ `WikiError.NotLoggedIn`;
-  - `blocked`, `autoblocked` â†’ `WikiError.UserBlocked { info }`;
-  - `editconflict` â†’ `WikiError.EditConflict`;
-  - any other code â†’ `WikiError.ApiError { code, info }`.
-- **Edit conflicts** (`editconflict`, e.g. when `baserevid` is stale) become `WikiError.EditConflict`. `edit_impl` (behind `edit_page`, `edit_page_with`, `create_page`, `create_page_with`) uses the same `api_error_to_wiki_error` mapping, so an auth or block failure on edit surfaces as `NotLoggedIn` / `UserBlocked`.
+- **MediaWiki `{"error":{"code","info"}}` responses** (or the first entry of an `errors` array) are mapped by `wikibot.blood.api_error_to_wiki_error` (used by `wikibot.blood.decode_body` and every action) before decoding:
+  - `notloggedin`, `assertuserfailed`, `assertbotfailed` → `WikiError.NotLoggedIn`;
+  - `blocked`, `autoblocked` → `WikiError.UserBlocked { info }`;
+  - `spamblacklist` → `WikiError.SpamblacklistError { info }`;
+  - `captcha`, `badcaptcha`, `captcha-failed` → `WikiError.CaptchaError { info }`;
+  - `readonly` → `WikiError.ReadOnly { info }`;
+  - `ratelimited`, `maxlag` → `WikiError.RateLimited { info }`;
+  - `editconflict` → `WikiError.EditConflict`;
+  - any other code → `WikiError.ApiError { code, info }`.
+- **Edit conflicts** (`editconflict`, e.g. when `baserevid` is stale) become `WikiError.EditConflict`. `edit_impl` (behind `edit_page`, `edit_page_with`, `create_page`, `create_page_with`) uses the same `api_error_to_wiki_error` mapping, so an authentication failure, block, spam-blacklist, CAPTCHA, read-only or rate-limit failure on edit surfaces as the corresponding typed variant instead of a generic `ApiError`.
 - **`badtoken`** (a stale or rejected CSRF token) is retried **once** automatically with a fresh token before failing.
 - **Missing or invalid pages**: `page_content` and `page_revisions` fail with `WikiError.PageNotFound` for a page with `missing: true` and `WikiError.InvalidTitle { title }` for `invalid: true`; `page_info` instead returns `exists: false` for either when a page entry is present (it still fails `WikiError.PageNotFound` if the response has no `pages` list or the list is empty).
 
@@ -1032,7 +1347,7 @@ test "page_content reads wikitext" {
 }
 ```
 
-`Wiki.Fake` handles: `query` siteinfo, `query` `meta=userinfo` (anonymous default: `id: 0`, `name: "127.0.0.1"`, `anon: true`, `groups: ["*"]`), `query` tokens (`login` â†’ `test-login-token`, `csrf` â†’ `test-csrf-token`, `patrol` â†’ `test-patrol-token`, `watch` â†’ `test-watch-token`, `rollback` â†’ `test-rollback-token`; unknown token types return an empty token map so `token(kind)` fails with `InvalidToken`), `query` page content, `request_post("login", ...)` (PASS / FAIL / UI based on `lgname` for the existing login fixtures), and `request_post("edit", ...)`.
+`Wiki.Fake` handles: `query` siteinfo, `query` `meta=userinfo` (anonymous default: `id: 0`, `name: "127.0.0.1"`, `anon: true`, `groups: ["*"]`), `query` tokens (`login` → `test-login-token`, `csrf` → `test-csrf-token`, `patrol` → `test-patrol-token`, `watch` → `test-watch-token`, `rollback` → `test-rollback-token`, `authmanagerinfo` → `test-authmanagerinfo-token`; unknown token types return an empty token map so `token(kind)` fails with `InvalidToken`), `query` page content, `request_post("login", ...)` (PASS / FAIL / UI based on `lgname` for the existing login fixtures), and `request_post("edit", ...)`. `Wiki.Fake` has no canned multipart/upload fixture: provide `wikibot.blood.Upload.Fake` or a custom `Upload` layer (for example `Upload.FilesTestFake` in `wikibot/files_tests.blood`) for upload tests.
 
 For finer control (errors, `badtoken`, edit conflicts, specific option checks), define your own layer implementing `Wiki`:
 
@@ -1049,15 +1364,15 @@ layer Wiki.MyFake: wikibot.blood.Wiki {
 }
 ```
 
-Then `provide { mywiki.Wiki.MyFake }` (your own namespace, not `wikibot.blood.`). See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes â€” `Wiki.QueryFake`, `Wiki.QueryEmptyRandomFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`. The v0.4 tests add `Wiki.TokensFake` / `Wiki.TokensAnonFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthNoUserinfoFake` / `Wiki.AuthEmptyQueryFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), the pure OAuth tests in `oauth_tests.blood`, and `service_tests.blood` covering the default `Wiki.Fake` fixtures (`user_info`, `token("patrol"|"watch"|"rollback")`, unknown token types, `login_token`, `edit_token`). The v0.5 tests add `Wiki.PageActionFake` / `Wiki.PageActionMoveCheckFake` (`page_actions_tests.blood`), `Wiki.UsersFake` / `Wiki.UsersStaleTokenFake` (`users_tests.blood`) and `Wiki.WatchFake` (`watchlist_tests.blood`). The v0.6 tests are pure string tests: `wikitext_tests.blood` (52 tests for parsing links, categories, parameters, templates and sections) and `wikitext_ops_tests.blood` (44 tests for section extract/replace, substitution, cosmetic changes and line diff). The v0.7 tests add `Wiki.FilesFake` in `wikibot/files_tests.blood` (12 tests covering `file_info`, `file_url`, `file_history` continuation/limits, `upload_from_url`, `file_usage` and error mapping). The v0.8 tests add `Wiki.WikidataFake` in `wikibot/wikidata_tests.blood` (12 tests covering `wd_labels`, `wd_descriptions`, `wd_aliases`, `wd_sitelinks`, missing entities, `wd_set_label` / `wd_set_description` data + token, JSON value encoding, `bad-lang` / `no-entity` errors and API error mapping). The v0.9 tests are pure (no `Wiki` layer): `wikibot/reliability_tests.blood` (26 tests for `retry_delay_ms`, `retry_plan`, `is_retryable_status`, `retry_after_seconds` and `maxlag_ok`) and `wikibot/sites_tests.blood` (15 tests for `WikiSite`, `wikipedia`, `wikidata`, `commons`, `metawiki` and `api_base_from_page_url`). The v1.0 tests add pure offline suites â€” `wikibot/hashing_tests.blood` (22 tests), `wikibot/dump_tests.blood` (17 tests), `wikibot/timestamps_tests.blood` (13 tests) and `wikibot/proofread_tests.blood` (9 tests) with no `Wiki` layer or fake â€” plus `wikibot/sparql_tests.blood` (6 tests), which provides `Wiki.SparqlTestFake` (a canned `Sparql` layer, no network) to exercise `sparql_select`, `sparql_bindings` and error mapping.
+Then `provide { mywiki.Wiki.MyFake }` (your own namespace, not `wikibot.blood.`). See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes — `Wiki.QueryFake`, `Wiki.QueryEmptyRandomFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`. The v0.4 tests add `Wiki.TokensFake` / `Wiki.TokensAnonFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthNoUserinfoFake` / `Wiki.AuthEmptyQueryFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), the pure OAuth tests in `oauth_tests.blood` (now 16 tests covering `oauth2_header`, `oauth1_header`, `oauth1_signing_params`, `oauth1_signed_header` and `OAuth1Credentials` JSON), and `service_tests.blood` (now 9 tests covering the default `Wiki.Fake` fixtures including `user_info`, `token("patrol"|"watch"|"rollback"|"authmanagerinfo")`, unknown token types, `login_token` and `edit_token`). The v0.5 tests add `Wiki.PageActionFake` / `Wiki.PageActionMoveCheckFake` (`page_actions_tests.blood`), `Wiki.UsersFake` / `Wiki.UsersStaleTokenFake` (`users_tests.blood`) and `Wiki.WatchFake` (`watchlist_tests.blood`). The v0.6 tests are pure string tests: `wikitext_tests.blood` (52 tests for parsing links, categories, parameters, templates and sections) and `wikitext_ops_tests.blood` (44 tests for section extract/replace, substitution, cosmetic changes and line diff). The v0.7 tests add `Wiki.FilesFake` and `Upload.FilesTestFake` in `wikibot/files_tests.blood` (12 tests at v0.7; now 24 tests covering `file_info`, `file_url`, `file_history` continuation/limits, `upload_from_url`, `file_usage`, multipart `upload_file` / `overwrite_file`, `stash_upload`, `upload_chunk`, `commit_stashed_upload`, `upload_file_chunked`, `rotate_file` and error mapping). The v0.8 tests add `Wiki.WikidataFake` in `wikibot/wikidata_tests.blood` (12 tests at v0.8; now 16 tests covering `wd_labels`, `wd_descriptions`, `wd_aliases`, `wd_sitelinks`, `wd_item`, `wd_property`, missing entities, `wd_set_label` / `wd_set_description` data + token, JSON value encoding, `bad-lang` / `no-entity` errors and API error mapping). The v0.9 tests are pure (no `Wiki` layer): `wikibot/reliability_tests.blood` (26 tests at v0.9; now 41 tests for `retry_delay_ms`, `retry_plan`, `is_retryable_status`, `retry_after_seconds`, `maxlag_ok`, `retry_delay_with_after`, `should_retry_api_code` and `maxlag_params`) and `wikibot/sites_tests.blood` (15 tests for `WikiSite`, `wikipedia`, `wikidata`, `commons`, `metawiki` and `api_base_from_page_url`). The v1.0 tests add pure offline suites — `wikibot/hashing_tests.blood` (22 tests), `wikibot/dump_tests.blood` (17 tests), `wikibot/timestamps_tests.blood` (13 tests) and `wikibot/proofread_tests.blood` (9 tests) with no `Wiki` layer or fake — plus `wikibot/sparql_tests.blood` (6 tests), which provides `Wiki.SparqlTestFake` (a canned `Sparql` layer, no network) to exercise `sparql_select`, `sparql_bindings` and error mapping. Post-1.0 suites add `wikibot/upload_tests.blood` (5 tests for multipart content type/body bytes, binary payloads, header escaping and `Upload.Fake`), `wikibot/wikidata_claims_tests.blood` (12 tests for claims, qualifiers, references and ranks), `wikibot/wikidata_lexemes_tests.blood` (6 tests for `Lexeme`/`Form`/`Sense` reads), `wikibot/grants_tests.blood` (16 tests for the 37-grant catalogue, categories, risk totals, lookups and helper mappings), `wikibot/config_tests.blood` (20 tests for `WikiConfig` defaults, pair/env parsing, invalid numbers, log levels, OAuth 1.0a completeness and JSON round-trip), `wikibot/logging_tests.blood` (15 tests for `log_level_rank`, `log_enabled`, `log_line` and `log_request`), `wikibot/throttle_tests.blood` (8 tests for `RateLimiter.new` / `reserve` semantics; the `Wiki.Throttled` layer is compile-checked) and `wikibot/relogin_tests.blood` (9 tests for `needs_relogin_code` and `relogin_auth_failure`; the `Wiki.AutoRelogin` layer is compile-checked).
 
-At v1.0 the suite picks 391 tests under `blood test --engine vm`: all 391 pass. (The earlier two VM `page_content` failures were a malformed fake fixture and were fixed.)
+The suite picks 526 tests under `blood test --engine vm`: all 526 pass. (The earlier two VM `page_content` failures were a malformed fake fixture and were fixed.)
 
 ## Models
 
 | Model | What it holds |
 |---|---|
-| `wikibot.blood.Page` | `pageid`, `ns`, `title` (data model only â€” `.new()` constructor and `Page.label(p)` display helper; no action methods) |
+| `wikibot.blood.Page` | `pageid`, `ns`, `title` (data model only — `.new()` constructor and `Page.label(p)` display helper; no action methods) |
 | `wikibot.blood.PageContent` | `pageid`, `title`, `revid`, `text` (the wikitext) |
 | `wikibot.blood.PageInfo` | `pageid`, `ns`, `title`, `exists`, `is_redirect`, `size`, `lastrevid`, `contentmodel` |
 | `wikibot.blood.Revision` | `revid`, `parentid`, `user`, `timestamp`, `comment` |
@@ -1089,36 +1404,56 @@ At v1.0 the suite picks 391 tests under `blood test --engine vm`: all 391 pass. 
 | `wikibot.blood.DiffLine` | `kind` (`"same"`, `"del"`, or `"add"`), `text` (from `line_diff`; derives `std.Json`, `std.Eq`) |
 | `wikibot.blood.FileInfo` | `title`, `exists`, `url`, `size`, `width`, `height`, `mime`, `sha1` (from `file_info`; derives `std.Json`, `std.Eq`; has `FileInfo.new()`) |
 | `wikibot.blood.FileRevision` | `timestamp`, `user`, `comment`, `url`, `size` (one entry from `file_history`; derives `std.Json`, `std.Eq`; has `FileRevision.new()`) |
-| `wikibot.blood.Label` | `lang`, `value` (one Wikidata label from `wd_labels`; derives `std.Json`, `std.Eq`; has `Label.new()`) |
+| `wikibot.blood.StashUpload` | `filekey`, `offset`, `filename`, `result` (state of a stashed or chunked upload; `offset` is the next expected byte offset; derives `std.Json`, `std.Eq`; has `StashUpload.new()`) |
+| `wikibot.blood.Label` | `lang`, `value` (one Wikidata label from `wd_labels` or one lemma/representation/gloss; derives `std.Json`, `std.Eq`; has `Label.new()`) |
 | `wikibot.blood.Description` | `lang`, `value` (one Wikidata description from `wd_descriptions`; derives `std.Json`, `std.Eq`; has `Description.new()`) |
 | `wikibot.blood.Alias` | `lang`, `value` (one Wikidata alias from `wd_aliases`; derives `std.Json`, `std.Eq`; has `Alias.new()`) |
 | `wikibot.blood.Sitelink` | `site`, `title` (one Wikidata sitelink from `wd_sitelinks`; derives `std.Json`, `std.Eq`; has `Sitelink.new()`) |
+| `wikibot.blood.Item` | `id`, `labels`, `descriptions`, `aliases`, `sitelinks` (a Wikidata item from `wd_item`; derives `std.Json`, `std.Eq`; has `Item.new()`) |
+| `wikibot.blood.Property` | `id`, `datatype`, `labels`, `descriptions`, `aliases`, `sitelinks` (a Wikidata property from `wd_property`; derives `std.Json`, `std.Eq`; has `Property.new()`) |
+| `wikibot.blood.Claim` | `id`, `property`, `rank`, `snaktype`, `value`, `datatype`, `qualifiers_json`, `references_json`, `raw_json` (one claim from `wd_get_claims`/`wd_get_claim`; derives `std.Json`, `std.Eq`; has `Claim.new()`) |
+| `wikibot.blood.SnakSpec` | `snaktype`, `value_json` (snak type plus JSON value; derives `std.Json`, `std.Eq`; has `SnakSpec.new()`) |
+| `wikibot.blood.QualifierPatch` | `snakhash`, `snaktype`, `value_json` (update for an existing qualifier; derives `std.Json`, `std.Eq`; has `QualifierPatch.new()`) |
+| `wikibot.blood.ReferencePatch` | `reference_hash`, `snaks_json` (update for a reference; derives `std.Json`, `std.Eq`; has `ReferencePatch.new()`) |
+| `wikibot.blood.Lexeme` | `id`, `language`, `lexical_category`, `lemmas`, `forms`, `senses` (a Wikidata lexeme from `wd_lexeme`; derives `std.Json`, `std.Eq`; has `Lexeme.new()`) |
+| `wikibot.blood.Form` | `id`, `representations`, `grammatical_features` (one lexeme form; derives `std.Json`, `std.Eq`; has `Form.new()`) |
+| `wikibot.blood.Sense` | `id`, `glosses` (one lexeme sense; derives `std.Json`, `std.Eq`; has `Sense.new()`) |
+| `wikibot.blood.OAuthGrant` | `id`, `category`, `name`, `risk`, `description`, `functions` (one OAuth grant from `oauth_grants`; derives `std.Json`, `std.Eq`; has `OAuthGrant.new()`) |
+| `wikibot.blood.WikiConfig` | `api_base`, `user_agent`, `access_token`, `oauth1`, `oauth1_incomplete`, `max_retries`, `retry_base_ms`, `retry_max_ms`, `maxlag_seconds`, `min_interval_ms`, `log_level` (resolved configuration; derives `std.Json`, `std.Eq`; has `WikiConfig.new()` defaults) |
+| `wikibot.blood.RateLimiter` | `min_interval_ms`, `next_allowed_ms` (sliding reservation state; derives `std.Eq`, `Copy`; `RateLimiter.new(min_interval_ms)` takes the interval) |
 | `wikibot.blood.WikiSite` | `name`, `api_base` (a site/family from `sites.blood`; derives `std.Json`, `std.Eq`; has `WikiSite.new()`) |
 | `wikibot.blood.DumpPage` | `pageid`, `ns`, `title`, `text` (one page from `parse_dump`; derives `std.Json`, `std.Eq`; has `DumpPage.new()`) |
 | `wikibot.blood.SparqlResponse` | `results: Option<SparqlResults>` (top-level SPARQL JSON results shape; derives `std.Json`; no `.new()`) |
 | `wikibot.blood.SparqlResults` | `bindings: Option<Vec<Map<str, std.json.Value>>>` (SPARQL `results` block; derives `std.Json`; no `.new()`) |
 
-The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. `UserInfo` (v0.4) also derives `std.Json` and `std.Eq` and has `wikibot.blood.UserInfo.new()`; `OAuth1Credentials` derives `std.Eq` and is built as a struct literal. The v0.6 wikitext models (`Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`, `DiffLine`) are pure data structs that all derive `std.Json` and `std.Eq`; the six scanner models in `wikitext.blood` each have a `.new()` constructor (e.g. `wikibot.blood.Section.new()`), while `DiffLine` has no `.new()`. The v0.7 file models (`wikibot.blood.FileInfo`, `wikibot.blood.FileRevision`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor (`wikibot.blood.FileInfo.new()`, `wikibot.blood.FileRevision.new()`). The v0.8 Wikidata models (`wikibot.blood.Label`, `wikibot.blood.Description`, `wikibot.blood.Alias`, `wikibot.blood.Sitelink`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor (`Label.new()`, `Description.new()`, `Alias.new()`, `Sitelink.new()`). The v0.9 `wikibot.blood.WikiSite` model (`sites.blood`) derives `std.Json` and `std.Eq` and has `WikiSite.new()`. The v1.0 `wikibot.blood.DumpPage` model (`dump.blood`) derives `std.Json` and `std.Eq` and has `DumpPage.new()`; the SPARQL decode structs `wikibot.blood.SparqlResponse` and `wikibot.blood.SparqlResults` (`sparql.blood`) derive `std.Json` only and have no `.new()`. So you can decode API responses yourself with `std.json.decode`. Model helpers are limited to the `.new()` placeholder constructors and the `Page.label(p)` display helper (`"<title> (ns:<ns>)"`) â€” there are no page-object action methods.
+The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. `UserInfo` (v0.4) also derives `std.Json` and `std.Eq` and has `wikibot.blood.UserInfo.new()`; `OAuth1Credentials` derives `std.Json` and `std.Eq` and is built as a struct literal (no `.new()`). The v0.6 wikitext models (`Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`, `DiffLine`) are pure data structs that all derive `std.Json` and `std.Eq`; the six scanner models in `wikitext.blood` each have a `.new()` constructor (e.g. `wikibot.blood.Section.new()`), while `DiffLine` has no `.new()`. The v0.7 file models (`wikibot.blood.FileInfo`, `wikibot.blood.FileRevision`, and post-1.0 `wikibot.blood.StashUpload`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor (`wikibot.blood.FileInfo.new()`, `wikibot.blood.FileRevision.new()`, `wikibot.blood.StashUpload.new()`). The v0.8 Wikidata models (`wikibot.blood.Label`, `wikibot.blood.Description`, `wikibot.blood.Alias`, `wikibot.blood.Sitelink`) and the post-1.0 Wikidata models (`wikibot.blood.Item`, `wikibot.blood.Property`, `wikibot.blood.Claim`, `wikibot.blood.SnakSpec`, `wikibot.blood.QualifierPatch`, `wikibot.blood.ReferencePatch`, `wikibot.blood.Lexeme`, `wikibot.blood.Form`, `wikibot.blood.Sense`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor. `wikibot.blood.OAuthGrant` (`grants.blood`) derives `std.Json` and `std.Eq` and has `OAuthGrant.new()` (empty `functions`). `wikibot.blood.WikiConfig` (`config.blood`) derives `std.Json` and `std.Eq` and `WikiConfig.new()` returns the documented defaults; `wikibot.blood.RateLimiter` (`throttle.blood`) derives `std.Eq` and `Copy` and `RateLimiter.new(min_interval_ms)` takes the interval rather than returning an empty value. The v0.9 `wikibot.blood.WikiSite` model (`sites.blood`) derives `std.Json` and `std.Eq` and has `WikiSite.new()`. The v1.0 `wikibot.blood.DumpPage` model (`dump.blood`) derives `std.Json` and `std.Eq` and has `DumpPage.new()`; the SPARQL decode structs `wikibot.blood.SparqlResponse` and `wikibot.blood.SparqlResults` (`sparql.blood`) derive `std.Json` only and have no `.new()`. So you can decode API responses yourself with `std.json.decode`. Model helpers are limited to the `.new()` placeholder constructors (plus `RateLimiter.new(min_interval_ms)` and `WikiConfig.new()` defaults) and the `Page.label(p)` display helper (`"<title> (ns:<ns>)"`) — there are no page-object action methods.
 
 ## Errors
+
+`wikibot.blood.WikiError` has 13 variants:
 
 | Variant | When |
 |---|---|
 | `InvalidTitle { title }` | The title is not valid for this wiki |
-| `ApiError { code, info }` | MediaWiki returned an API error |
-| `HttpError { status, body }` | The HTTP request itself failed |
+| `ApiError { code, info }` | MediaWiki returned an API error that has no more specific variant |
+| `HttpError { status, body }` | The HTTP request itself failed (including non-2xx responses). `status: 0` is used for transport failures; response-read failures keep the response status; header construction failures map to `ApiError { code: "bad-header" }` instead |
 | `JsonError { message }` | Declared in `WikiError` but never produced by the library; invalid JSON from the API surfaces as `std.json.Bad` from `decode_body` |
 | `NotLoggedIn` | The action needs a logged-in account; also mapped from `notloggedin`, `assertuserfailed`, `assertbotfailed`, and returned by `wikibot.blood.require_login()` for an anonymous caller |
 | `UserBlocked { info }` | The account is blocked from editing (MediaWiki `blocked` or `autoblocked` error code; `info` is the error info text) |
+| `SpamblacklistError { info }` | The edit was rejected by the SpamBlacklist extension (MediaWiki `spamblacklist`; `info` is the error info text) |
+| `CaptchaError { info }` | The edit was rejected because a CAPTCHA answer is required or wrong (MediaWiki `captcha`, `badcaptcha` or `captcha-failed`; `info` is the error info text) |
+| `ReadOnly { info }` | The wiki is in read-only mode (MediaWiki `readonly`; `info` is the error info text) |
+| `RateLimited { info }` | The request was rate limited (MediaWiki `ratelimited` or `maxlag`; `info` is the error info text) |
 | `EditConflict` | The page changed between read and edit |
 | `PageNotFound { title }` | The page does not exist |
-| `InvalidToken` | A token is missing or invalid (edit token, or `wikibot.blood.token(kind)` found no `<kind>token`, an empty token, or the anonymous placeholder `+\`) |
+| `InvalidToken` | A token is missing or invalid (edit token, `login_token()`, or `wikibot.blood.token(kind)` found no `<kind>token`, an empty token, or the anonymous placeholder `+\`) |
 
 ## Documentation
 
-- [Wiki](https://github.com/ItsNyoty/wikibot.blood/wiki) â€” Getting Started, API Reference, Testing, Roadmap
-- [ROADMAP.md](ROADMAP.md) â€” public roadmap and current status
-- [`skills/wikibot-blood/SKILL.md`](skills/wikibot-blood/SKILL.md) â€” coding-agent skill
+- [Wiki](https://github.com/ItsNyoty/wikibot.blood/wiki) — Getting Started, API Reference, Testing, Roadmap
+- [ROADMAP.md](ROADMAP.md) — public roadmap and current status
+- [OAUTH_GRANTS.md](OAUTH_GRANTS.md) — OAuth grants (scopes) reference: 37 grants, six categories, risk ratings and matching helpers
+- [`skills/wikibot-blood/SKILL.md`](skills/wikibot-blood/SKILL.md) — coding-agent skill
 
 ## Contributing
 

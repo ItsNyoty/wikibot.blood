@@ -1,0 +1,94 @@
+namespace wikibot.blood
+
+// Auto re-login forwarding layer: when a request comes back with a MediaWiki
+// "not logged in" error, log in again with a fixed LoginMethod and retry once.
+
+/// Returns true when `code` is one of the MediaWiki API error codes that mean
+/// the session is not logged in: `notloggedin`, `assertuserfailed`, or
+/// `assertbotfailed`. Other codes (including `blocked`) return false.
+pub fn needs_relogin_code(code: str) -> bool {
+    code == "notloggedin" || code == "assertuserfailed" || code == "assertbotfailed"
+}
+
+/// Returns true when `body` carries a MediaWiki API error whose code passes
+/// [[needs_relogin_code]]. Other API errors (including `blocked`) and bodies
+/// without an API error return false.
+pub fn relogin_auth_failure(body: str) -> bool {
+    match api_error_of(body) {
+        .Some(e) => needs_relogin_code(e.code),
+        .None => false,
+    }
+}
+
+/// Attempts `login(method)` on the enclosing `Wiki` layer and reports whether it
+/// returned `LoggedIn`. Any failure raised while logging in (a `WikiError` such
+/// as `ReadOnly`, a malformed response, a missing token, or a failed / interactive
+/// `LoginResult`) returns `false`; the caller then returns the original response
+/// so the caller still sees the original authentication error.
+priv fn relogin_attempt(method: LoginMethod) -> bool needs { Wiki } {
+    let result = try {
+        login(method) ?
+    } catch {
+        WikiError.InvalidTitle { .. } => return false,
+        WikiError.ApiError { .. } => return false,
+        WikiError.HttpError { .. } => return false,
+        WikiError.JsonError { .. } => return false,
+        WikiError.NotLoggedIn => return false,
+        WikiError.UserBlocked { .. } => return false,
+        WikiError.SpamblacklistError { .. } => return false,
+        WikiError.CaptchaError { .. } => return false,
+        WikiError.ReadOnly { .. } => return false,
+        WikiError.RateLimited { .. } => return false,
+        WikiError.EditConflict => return false,
+        WikiError.PageNotFound { .. } => return false,
+        WikiError.InvalidToken => return false,
+        std.json.Bad { .. } => return false,
+    }
+    match result {
+        .LoggedIn { .. } => true,
+        .Failed { .. } => false,
+        .NeedsInteraction { .. } => false,
+    }
+}
+
+/// Forwards both `Wiki` operations to the enclosing `Wiki` layer, re-authenticating
+/// with `method` when a response body has API error code `notloggedin`,
+/// `assertuserfailed`, or `assertbotfailed`.
+///
+/// On such an error the layer calls `login(method)` once through the enclosing
+/// layer. If the result is `LoggedIn`, the original request is retried once and
+/// that retry's response is returned. If login returns `Failed` or
+/// `NeedsInteraction`, or raises any error while logging in (for example a
+/// `WikiError` such as `ReadOnly` or malformed JSON), the original error response
+/// is returned unchanged (the caller still sees the MediaWiki error), and no loop
+/// is attempted. Successful requests and other errors (for example `blocked`)
+/// pass through without logging in.
+///
+/// Login cookies only persist if the enclosing `http.Client` has a cookie jar
+/// (see `new_cookie_jar` and `http.Client.Cookies`); without one the retry is
+/// typically unauthenticated again.
+pub layer Wiki.AutoRelogin(move method: LoginMethod): Wiki needs { Wiki } fails { WikiError } {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        let resp = Wiki.request(action, params) ?
+        if !relogin_auth_failure(resp.body) {
+            return resp
+        }
+        if relogin_attempt(method) {
+            Wiki.request(action, params) ?
+        } else {
+            resp
+        }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        let resp = Wiki.request_post(action, params) ?
+        if !relogin_auth_failure(resp.body) {
+            return resp
+        }
+        if relogin_attempt(method) {
+            Wiki.request_post(action, params) ?
+        } else {
+            resp
+        }
+    }
+}

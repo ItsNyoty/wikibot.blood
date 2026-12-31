@@ -1,0 +1,113 @@
+namespace wikibot.blood
+
+// Tests for logging.blood: level ranking, enablement matrix, line formatting,
+// and the request-line convenience. All functions under test are pure.
+
+/// Returns a default WikiConfig with its log_level set to `level`.
+priv fn logging_cfg(level: str) -> WikiConfig {
+    let cfg = WikiConfig.new()
+    cfg.log_level = level.clone()
+    cfg
+}
+
+test "logging: log_level_rank orders silent error info debug" {
+    assert log_level_rank("silent") == 0
+    assert log_level_rank("error") == 1
+    assert log_level_rank("info") == 2
+    assert log_level_rank("debug") == 3
+}
+
+test "logging: log_level_rank treats unknown names as silent" {
+    assert log_level_rank("") == 0
+    assert log_level_rank("verbose") == 0
+    assert log_level_rank("warn") == 0
+    assert log_level_rank("DEBUG") == 0
+    assert log_level_rank("Info") == 0
+}
+
+test "logging: silent config logs nothing" {
+    let cfg = logging_cfg("silent")
+    assert !log_enabled(cfg, "error")
+    assert !log_enabled(cfg, "info")
+    assert !log_enabled(cfg, "debug")
+}
+
+test "logging: error config logs only error" {
+    let cfg = logging_cfg("error")
+    assert log_enabled(cfg, "error")
+    assert !log_enabled(cfg, "info")
+    assert !log_enabled(cfg, "debug")
+}
+
+test "logging: info config logs error and info but not debug" {
+    let cfg = logging_cfg("info")
+    assert log_enabled(cfg, "error")
+    assert log_enabled(cfg, "info")
+    assert !log_enabled(cfg, "debug")
+}
+
+test "logging: debug config logs all three levels" {
+    let cfg = logging_cfg("debug")
+    assert log_enabled(cfg, "error")
+    assert log_enabled(cfg, "info")
+    assert log_enabled(cfg, "debug")
+}
+
+test "logging: unknown message level is never enabled" {
+    let cfg = logging_cfg("debug")
+    assert !log_enabled(cfg, "")
+    assert !log_enabled(cfg, "silent")
+    assert !log_enabled(cfg, "warn")
+    assert !log_enabled(cfg, "ERROR")
+}
+
+test "logging: unknown configured level logs nothing" {
+    let cfg = logging_cfg("verbose")
+    assert !log_enabled(cfg, "error")
+    assert !log_enabled(cfg, "info")
+    assert !log_enabled(cfg, "debug")
+}
+
+test "logging: default config is silent" {
+    let cfg = WikiConfig.new()
+    assert !log_enabled(cfg, "error")
+    assert log_line(cfg, "info", "hello").is_none()
+}
+
+test "logging: log_line prefixes the level when enabled" {
+    let cfg = logging_cfg("debug")
+    assert log_line(cfg, "debug", "detail") == .Some("[debug] detail")
+    assert log_line(cfg, "info", "hello") == .Some("[info] hello")
+    assert log_line(cfg, "error", "boom") == .Some("[error] boom")
+}
+
+test "logging: log_line returns None when the level is disabled" {
+    let cfg = logging_cfg("info")
+    assert log_line(cfg, "debug", "detail").is_none()
+    assert log_line(cfg, "error", "boom") == .Some("[error] boom")
+    assert log_line(cfg, "bogus", "x").is_none()
+}
+
+test "logging: log_line keeps the message text verbatim" {
+    let cfg = logging_cfg("info")
+    assert log_line(cfg, "info", "") == .Some("[info] ")
+    assert log_line(cfg, "info", "a [b] c") == .Some("[info] a [b] c")
+}
+
+test "logging: log_request formats GET and POST lines at info" {
+    let cfg = logging_cfg("info")
+    assert log_request(cfg, "GET", "query") == .Some("[info] GET query")
+    assert log_request(cfg, "POST", "edit") == .Some("[info] POST edit")
+}
+
+test "logging: log_request is disabled below info" {
+    let cfg = logging_cfg("error")
+    assert log_request(cfg, "GET", "query").is_none()
+    let silent = logging_cfg("silent")
+    assert log_request(silent, "POST", "login").is_none()
+}
+
+test "logging: log_request is enabled at debug" {
+    let cfg = logging_cfg("debug")
+    assert log_request(cfg, "GET", "query") == .Some("[info] GET query")
+}

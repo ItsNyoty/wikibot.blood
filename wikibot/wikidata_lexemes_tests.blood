@@ -1,0 +1,209 @@
+namespace wikibot.blood
+
+// Tests for wikidata_lexemes.blood: Lexeme, Form and Sense models plus
+// wd_lexeme, wd_form, wd_sense and the lexeme convenience readers.
+// `Wiki.LexemeFake` answers canned wbgetentities responses by entity id.
+
+/// A fake `Wiki` layer for Wikidata lexeme fixtures.
+layer Wiki.LexemeFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action != "wbgetentities" {
+            fail WikiError.ApiError { code: "no-fixture", info: "lexeme fake only answers wbgetentities" }
+        }
+        let id = param_value(params, "ids") ?? ""
+        if id == "LBlocked" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"blocked","info":"You have been blocked."}}"#,
+            }
+        }
+        if id == "LBadJson" {
+            return ApiResponse { ok: true, body: "not-json" }
+        }
+        if id == "LApiError" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"some-error","info":"something went wrong"}}"#,
+            }
+        }
+        if id == "L0" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"entities":{"L0":{"id":"L0","missing":""}}}"#,
+            }
+        }
+        if id == "L404" {
+            return ApiResponse { ok: true, body: r#"{"entities":{}}"# }
+        }
+        if id == "L1" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"entities":{"L1":{"id":"L1","type":"lexeme","lemmas":{"en":{"language":"en","value":"ama"},"de":{"language":"de","value":"Mutter"}},"language":"Q36790","lexicalCategory":"Q1084","forms":[{"id":"L1-F1","representations":{"en":{"language":"en","value":"ama"}},"grammaticalFeatures":["Q210523"]},{"id":"L1-F2","representations":{"en":{"language":"en","value":"amas"}},"grammaticalFeatures":[]}],"senses":[{"id":"L1-S1","glosses":{"en":{"language":"en","value":"mother"},"fr":{"language":"fr","value":"mere"}}}]}}}"#,
+            }
+        }
+        if id == "L1-F1" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"entities":{"L1-F1":{"id":"L1-F1","type":"form","representations":{"en":{"language":"en","value":"ama"}},"grammaticalFeatures":["Q210523"]}}}"#,
+            }
+        }
+        if id == "L1-S1" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"entities":{"L1-S1":{"id":"L1-S1","type":"sense","glosses":{"en":{"language":"en","value":"mother"}}}}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no lexeme fixture for $id" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "lexeme fake has no POST fixture for $action" }
+    }
+}
+
+/// Classifies lexeme read outcomes with an exhaustive catch over every
+/// `WikiError` variant and `std.json.Bad`.
+fn lexeme_error(id: str, kind: str) -> str needs { Wiki } {
+    try {
+        if kind == "lexeme" {
+            let maybe = wd_lexeme(id) ?
+            match maybe {
+                .Some(l) => "ok-${l.id}",
+                .None => "none",
+            }
+        } else if kind == "form" {
+            let maybe = wd_form(id) ?
+            match maybe {
+                .Some(f) => "ok-${f.id}",
+                .None => "none",
+            }
+        } else {
+            let maybe = wd_sense(id) ?
+            match maybe {
+                .Some(s) => "ok-${s.id}",
+                .None => "none",
+            }
+        }
+    } catch {
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.ApiError { code, .. } => code,
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+test "wikidata lexemes: models have empty constructors" {
+    let lex = Lexeme.new()
+    assert lex.id == ""
+    assert lex.language == ""
+    assert lex.lexical_category == ""
+    assert lex.lemmas.len() == 0
+    assert lex.forms.len() == 0
+    assert lex.senses.len() == 0
+    let form = Form.new()
+    assert form.id == ""
+    assert form.representations.len() == 0
+    assert form.grammatical_features.len() == 0
+    let sense = Sense.new()
+    assert sense.id == ""
+    assert sense.glosses.len() == 0
+}
+
+test "wikidata lexemes: wd_lexeme parses lemmas, forms and senses" {
+    provide { Wiki.LexemeFake } {
+        let maybe = wd_lexeme("L1") ?
+        let lex = maybe ?? Lexeme.new()
+        assert lex.id == "L1"
+        assert lex.language == "Q36790"
+        assert lex.lexical_category == "Q1084"
+        assert lex.lemmas.len() == 2
+        assert lex.lemmas.contains(Label { lang: "en", value: "ama" })
+        assert lex.lemmas.contains(Label { lang: "de", value: "Mutter" })
+        assert lex.forms.len() == 2
+        let f1 = lex.forms.get_cloned(0) ?? Form.new()
+        assert f1.id == "L1-F1"
+        assert f1.representations.len() == 1
+        assert f1.representations.contains(Label { lang: "en", value: "ama" })
+        assert f1.grammatical_features.len() == 1
+        assert f1.grammatical_features.contains("Q210523")
+        let f2 = lex.forms.get_cloned(1) ?? Form.new()
+        assert f2.id == "L1-F2"
+        assert f2.grammatical_features.len() == 0
+        assert lex.senses.len() == 1
+        let s1 = lex.senses.get_cloned(0) ?? Sense.new()
+        assert s1.id == "L1-S1"
+        assert s1.glosses.len() == 2
+        assert s1.glosses.contains(Label { lang: "en", value: "mother" })
+        assert s1.glosses.contains(Label { lang: "fr", value: "mere" })
+    }
+}
+
+test "wikidata lexemes: wd_form and wd_sense parse direct entities" {
+    provide { Wiki.LexemeFake } {
+        let maybe_form = wd_form("L1-F1") ?
+        let form = maybe_form ?? Form.new()
+        assert form.id == "L1-F1"
+        assert form.representations.len() == 1
+        assert form.representations.contains(Label { lang: "en", value: "ama" })
+        assert form.grammatical_features.len() == 1
+        assert form.grammatical_features.contains("Q210523")
+        let maybe_sense = wd_sense("L1-S1") ?
+        let sense = maybe_sense ?? Sense.new()
+        assert sense.id == "L1-S1"
+        assert sense.glosses.len() == 1
+        assert sense.glosses.contains(Label { lang: "en", value: "mother" })
+    }
+}
+
+test "wikidata lexemes: missing entities return None or empty Vecs" {
+    provide { Wiki.LexemeFake } {
+        let missing_lex = wd_lexeme("L0") ?
+        assert missing_lex.is_none()
+        let absent_lex = wd_lexeme("L404") ?
+        assert absent_lex.is_none()
+        let missing_form = wd_form("L404") ?
+        assert missing_form.is_none()
+        let missing_sense = wd_sense("L404") ?
+        assert missing_sense.is_none()
+        let empty_lemmas = wd_lexeme_lemmas("L0") ?
+        assert empty_lemmas.len() == 0
+        let empty_forms = wd_lexeme_forms("L0") ?
+        assert empty_forms.len() == 0
+        let empty_senses = wd_lexeme_senses("L0") ?
+        assert empty_senses.len() == 0
+    }
+}
+
+test "wikidata lexemes: convenience readers return lexeme parts" {
+    provide { Wiki.LexemeFake } {
+        let lemmas = wd_lexeme_lemmas("L1") ?
+        assert lemmas.len() == 2
+        assert lemmas.contains(Label { lang: "en", value: "ama" })
+        let forms = wd_lexeme_forms("L1") ?
+        assert forms.len() == 2
+        assert (forms.get_cloned(0) ?? Form.new()).id == "L1-F1"
+        let senses = wd_lexeme_senses("L1") ?
+        assert senses.len() == 1
+        assert (senses.get_cloned(0) ?? Sense.new()).id == "L1-S1"
+    }
+}
+
+test "wikidata lexemes: API errors map and bad JSON surfaces" {
+    provide { Wiki.LexemeFake } {
+        assert lexeme_error("LBlocked", "lexeme") == "userblocked"
+        assert lexeme_error("LBadJson", "lexeme") == "badjson"
+        assert lexeme_error("LApiError", "lexeme") == "some-error"
+        assert lexeme_error("LBlocked", "form") == "userblocked"
+        assert lexeme_error("LBadJson", "sense") == "badjson"
+    }
+}

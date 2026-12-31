@@ -201,7 +201,7 @@ test "oauth: oauth1_header is independent of input param order" {
         "nonce", "1700000000",
     )
     assert a == b
-    // Repeated keys with swapped values still differ (values sort after keys).
+    // Repeated keys with swapped values produce the same sorted parameter multiset (equal signatures).
     let swapped: Vec<(str, str)> = Vec.new<(str, str)>()
     swapped.push(("zeta", "last"))
     swapped.push(("alpha", "second"))
@@ -229,4 +229,128 @@ test "oauth: oauth1_header handles empty params" {
     // request, so the signature must differ from the populated vector.
     assert oauth_sig_of(header) != "dGQkDF7B2ljGN%2FHZu3DEAyDD1G0%3D"
     assert header.starts_with("OAuth oauth_consumer_key=\"consumer-key\"")
+}
+
+// ----- MediaWiki signed parameter set -----
+
+/// Formats pairs as `k=v` joined by commas for compact assertions.
+priv fn oauth_join_params(params: Vec<(str, str)>) -> str {
+    let out: str = ""
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= params.len() { break }
+        let (k, v) = params[i]
+        if i > 0 { out.push(",") }
+        out.push("${k}=${v}")
+        continue(i + 1)
+    }
+    out
+}
+
+test "oauth: oauth1_signing_params prepends action, format, formatversion" {
+    let params: Vec<(str, str)> = [("titles", "Blood"), ("prop", "info")]
+    let signed = oauth1_signing_params("query", params)
+    assert signed.len() == 5
+    assert oauth_join_params(signed) == "action=query,format=json,formatversion=2,titles=Blood,prop=info"
+}
+
+test "oauth: oauth1_signing_params with empty params is only the API triple" {
+    let empty: Vec<(str, str)> = Vec.new<(str, str)>()
+    let signed = oauth1_signing_params("query", empty)
+    assert signed.len() == 3
+    assert oauth_join_params(signed) == "action=query,format=json,formatversion=2"
+}
+
+test "oauth: oauth1_signing_params keeps repeated keys and values" {
+    let params: Vec<(str, str)> = [("titles", "A"), ("titles", "B")]
+    let signed = oauth1_signing_params("query", params)
+    assert oauth_join_params(signed) == "action=query,format=json,formatversion=2,titles=A,titles=B"
+}
+
+test "oauth: oauth1_signed_header matches oauth1_header over the API signed set" {
+    let params: Vec<(str, str)> = [("titles", "Blood")]
+    let creds = oauth_vector1_creds()
+    let direct = oauth1_header(
+        "GET",
+        "https://en.wikipedia.org/w/api.php",
+        oauth1_signing_params("query", params),
+        creds,
+        "abc123",
+        "1700000000",
+    )
+    let helper = oauth1_signed_header(
+        "GET",
+        "https://en.wikipedia.org/w/api.php",
+        "query",
+        params,
+        creds,
+        "abc123",
+        "1700000000",
+    )
+    assert helper == direct
+    assert helper == oauth_vector1_header(
+        "GET",
+        "https://en.wikipedia.org/w/api.php",
+        oauth1_signing_params("query", params),
+    )
+}
+
+test "oauth: oauth1_signed_header differs from signing params without formatversion" {
+    let params: Vec<(str, str)> = [("titles", "Blood")]
+    let creds = oauth_vector1_creds()
+    let with_triple = oauth1_signed_header(
+        "GET", "https://en.wikipedia.org/w/api.php", "query", params, creds, "abc123", "1700000000",
+    )
+    let without_triple = oauth1_header(
+        "GET",
+        "https://en.wikipedia.org/w/api.php",
+        [("titles", "Blood")],
+        creds,
+        "abc123",
+        "1700000000",
+    )
+    assert oauth_sig_of(with_triple) != oauth_sig_of(without_triple)
+}
+
+test "oauth: oauth1_signed_header signs POST differently from GET" {
+    let params: Vec<(str, str)> = [("title", "A B"), ("text", "hello")]
+    let creds = oauth_vector1_creds()
+    let get_h = oauth1_signed_header(
+        "GET", "https://example.org/w/api.php", "edit", params, creds, "n1", "1700000000",
+    )
+    let post_h = oauth1_signed_header(
+        "POST", "https://example.org/w/api.php", "edit", params, creds, "n1", "1700000000",
+    )
+    assert get_h != post_h
+    assert oauth_sig_of(get_h) != oauth_sig_of(post_h)
+}
+
+test "oauth: oauth1_signed_header with empty params signs the API triple" {
+    let empty: Vec<(str, str)> = Vec.new<(str, str)>()
+    let creds = oauth_vector1_creds()
+    let signed = oauth1_signed_header(
+        "POST", "https://example.org/w/api.php", "login", empty, creds, "n1", "1700000000",
+    )
+    let direct = oauth1_header(
+        "POST",
+        "https://example.org/w/api.php",
+        [("action", "login"), ("format", "json"), ("formatversion", "2")],
+        creds,
+        "n1",
+        "1700000000",
+    )
+    assert signed == direct
+    let no_params = oauth1_header(
+        "POST", "https://example.org/w/api.php", empty, creds, "n1", "1700000000",
+    )
+    assert oauth_sig_of(signed) != oauth_sig_of(no_params)
+}
+
+test "oauth: OAuth1Credentials round-trips through JSON" {
+    let creds = oauth_vector1_creds()
+    let encoded = std.json.encode<OAuth1Credentials>(creds)
+    let decoded: OAuth1Credentials = std.json.decode<OAuth1Credentials>(encoded) ?
+    assert decoded == creds
+    assert decoded.consumer_key == "consumer-key"
+    assert decoded.access_token_secret == "access-token-secret"
 }

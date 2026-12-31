@@ -30,6 +30,14 @@ pub enum WikiError {
     NotLoggedIn,
     /// The account is blocked from editing.
     UserBlocked { info: str },
+    /// The edit was rejected by the SpamBlacklist extension (`spamblacklist`).
+    SpamblacklistError { info: str },
+    /// The edit was rejected because a CAPTCHA answer is required or wrong.
+    CaptchaError { info: str },
+    /// The wiki is in read-only mode (`readonly`).
+    ReadOnly { info: str },
+    /// The request was rate limited (`ratelimited` or `maxlag`).
+    RateLimited { info: str },
     /// The page was changed between read and edit (edit conflict).
     EditConflict,
     /// The page does not exist.

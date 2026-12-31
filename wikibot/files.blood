@@ -1,8 +1,12 @@
 namespace wikibot.blood
 
 // Files and Commons helpers: file metadata, file history, upload from URL,
-// file URLs and file usage. All functions declare `needs { Wiki }` so tests
-// can provide a fake layer and production can provide `Wiki.Live`.
+// multipart upload (`upload_file`, `overwrite_file`), upload stash
+// (`stash_upload`), chunked upload (`upload_chunk`, `commit_stashed_upload`,
+// `upload_file_chunked`), image rotation (`rotate_file`), file URLs and file
+// usage. Query/form helpers declare `needs { Wiki }`; multipart helpers also
+// declare `needs { Upload }`. Tests provide fake layers (`Wiki.FilesFake`,
+// `Upload.FilesTestFake`) and production provides `Wiki.Live` + `Upload.Live`.
 
 // ----- Models -----
 
@@ -54,6 +58,26 @@ pub fn FileRevision.new() -> FileRevision {
     }
 }
 
+/// State of a stashed or in-progress chunked upload (`action=upload` with
+/// `stash=1` or a `filekey`). `offset` is the next byte offset the server expects.
+@derive(std.Json, std.Eq)
+pub struct StashUpload {
+    pub filekey: str,
+    pub offset: u64,
+    pub filename: str,
+    pub result: str,
+}
+
+/// Creates an empty `StashUpload` placeholder.
+pub fn StashUpload.new() -> StashUpload {
+    StashUpload {
+        filekey: "",
+        offset: 0,
+        filename: "",
+        result: "",
+    }
+}
+
 // ----- Decode targets (local `Files*` Option-field structs) -----
 
 /// One imageinfo entry; fields not requested stay `None`.
@@ -95,12 +119,27 @@ pub struct FilesEnvelope {
 pub struct FilesUpload {
     pub result: Option<str>,
     pub filename: Option<str>,
+    pub filekey: Option<str>,
+    pub offset: Option<u64>,
 }
 
 /// Top-level `action=upload` response envelope.
 @derive(std.Json)
 pub struct FilesUploadEnvelope {
     pub upload: Option<FilesUpload>,
+}
+
+/// One entry of an `action=imagerotate` response list.
+@derive(std.Json)
+pub struct FilesRotateEntry {
+    pub title: Option<str>,
+    pub result: Option<str>,
+}
+
+/// Top-level `action=imagerotate` response envelope.
+@derive(std.Json)
+pub struct FilesRotateEnvelope {
+    pub imagerotate: Option<Vec<FilesRotateEntry>>,
 }
 
 // ----- Queries -----
@@ -212,6 +251,8 @@ pub fn file_history(title: str, limit: u64) -> Vec<FileRevision> needs { Wiki } 
 /// `ignorewarnings=1` only when `ignore_warnings` is true.
 /// Returns the uploaded filename on a `Success` result and fails with
 /// `WikiError.ApiError` when the API returns another result (such as `Warning`).
+/// For uploading local bytes use `upload_file` / `overwrite_file` (multipart)
+/// or `upload_file_chunked` (large files).
 pub fn upload_from_url(filename: str, source_url: str, comment: str, ignore_warnings: bool) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
     let token = edit_token() ?
     let params: Vec<(str, str)> = [
@@ -231,6 +272,233 @@ pub fn upload_from_url(filename: str, source_url: str, comment: str, ignore_warn
         return upload.filename ?? filename.clone()
     }
     fail WikiError.ApiError { code: "upload-failed", info: result }
+}
+
+/// Rotates a file clockwise by `rotation` degrees (`action=imagerotate`).
+/// `rotation` must be `90`, `180` or `270`; any other value fails with
+/// `WikiError.ApiError { code: "bad-rotation" }` before any request is made.
+/// POSTs `titles`, `rotation`, a fresh CSRF `token`, and `tags` only when
+/// `tags` is non-empty. Returns `true` on a `Success` result, fails with
+/// `rotate-failed` for any other entry result (defaulting an empty result to
+/// `"Failure"`) and `no-rotate-result` when the response has no entry.
+///
+/// Note: MediaWiki core provides `imagerotate`, but the module is disabled on
+/// Wikimedia wikis (for performance), so this only works on wikis that enable it.
+pub fn rotate_file(title: str, rotation: u64, tags: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+    if rotation != 90 && rotation != 180 && rotation != 270 {
+        fail WikiError.ApiError { code: "bad-rotation", info: "rotation must be 90, 180 or 270" }
+    }
+    let token = edit_token() ?
+    let params: Vec<(str, str)> = [
+        ("titles", title.clone()),
+        ("rotation", "${rotation}"),
+        ("token", token.token.clone()),
+    ]
+    if !tags.is_empty() { params.push(("tags", tags.clone())) }
+    let resp = Wiki.request_post("imagerotate", params) ?
+    let parsed: FilesRotateEnvelope = decode_body<FilesRotateEnvelope>(resp.body) ?
+    let .Some(entries) = parsed.imagerotate else {
+        fail WikiError.ApiError { code: "no-rotate-result", info: "response has no imagerotate list" }
+    }
+    let .Some(entry) = entries.get_cloned(0) else {
+        fail WikiError.ApiError { code: "no-rotate-result", info: "imagerotate list is empty" }
+    }
+    let result = entry.result ?? ""
+    if result == "Success" { return true }
+    fail WikiError.ApiError { code: "rotate-failed", info: if result.is_empty() { "Failure" } else { result } }
+}
+
+/// Stashes a complete file upload for later commit (`action=upload` multipart
+/// with `stash=1`), without publishing it to the wiki yet.
+/// Sends `filename`, a fresh CSRF `token`, `stash=1`, `ignorewarnings=1` only
+/// when `ignore_warnings` is true, and the bytes as the `file` part.
+/// Returns a `StashUpload` carrying the server's `filekey`, `offset`,
+/// `filename` and `result`; fails with `upload-failed` for a non-`Success`
+/// result or `no-upload-result` when the response has no `upload` object.
+pub fn stash_upload(filename: str, data: Vec<u8>, ignore_warnings: bool) -> StashUpload needs { Wiki, Upload } fails { WikiError, std.json.Bad } {
+    let token = edit_token() ?
+    let fields: Vec<(str, str)> = [
+        ("filename", filename.clone()),
+        ("token", token.token.clone()),
+        ("stash", "1"),
+    ]
+    if ignore_warnings { fields.push(("ignorewarnings", "1")) }
+    let resp = Upload.post_multipart("upload", fields, "file", filename, data) ?
+    let parsed: FilesUploadEnvelope = decode_body<FilesUploadEnvelope>(resp.body) ?
+    let .Some(upload) = parsed.upload else {
+        fail WikiError.ApiError { code: "no-upload-result", info: "response has no upload object" }
+    }
+    let result = upload.result ?? ""
+    if result == "Success" {
+        return StashUpload {
+            filekey: upload.filekey ?? "",
+            offset: upload.offset ?? 0,
+            filename: upload.filename ?? filename.clone(),
+            result: result.clone(),
+        }
+    }
+    fail WikiError.ApiError { code: "upload-failed", info: result }
+}
+
+/// Uploads one chunk of a stashed/chunked file (`action=upload` multipart).
+/// Always sends `filename`, a fresh CSRF `token`, `filesize` (the total file
+/// size), `offset`, and `ignorewarnings=1` only when `ignore_warnings` is true;
+/// when `filekey` is empty it sends `stash=1` (first chunk) and otherwise sends
+/// `filekey` (continuation chunk). The bytes go in the `chunk` part.
+///
+/// MediaWiki answers every non-final chunk with `result == "Continue"` and the
+/// final chunk with `result == "Success"`; both are accepted. Returns a
+/// `StashUpload` with the server `filekey` (falling back to the passed
+/// `filekey`), `offset` (falling back to `offset + data.len()`), `filename`
+/// (falling back to the passed `filename`) and `result`. Fails with
+/// `upload-failed` for any other result (for example `Warning`) or
+/// `no-upload-result` when the response has no `upload` object.
+///
+/// MediaWiki enforces a minimum size for non-final chunks (configured by
+/// `$wgMinUploadChunkSize`, commonly 1024 bytes), so choose chunk sizes above it.
+pub fn upload_chunk(filename: str, filekey: str, offset: u64, file_size: u64, data: Vec<u8>, ignore_warnings: bool) -> StashUpload needs { Wiki, Upload } fails { WikiError, std.json.Bad } {
+    let token = edit_token() ?
+    let fields: Vec<(str, str)> = [
+        ("filename", filename.clone()),
+        ("token", token.token.clone()),
+        ("filesize", "${file_size}"),
+        ("offset", "${offset}"),
+    ]
+    if filekey.is_empty() {
+        fields.push(("stash", "1"))
+    } else {
+        fields.push(("filekey", filekey.clone()))
+    }
+    if ignore_warnings { fields.push(("ignorewarnings", "1")) }
+    let chunk_len = data.len()
+    let resp = Upload.post_multipart("upload", fields, "chunk", filename, data) ?
+    let parsed: FilesUploadEnvelope = decode_body<FilesUploadEnvelope>(resp.body) ?
+    let .Some(upload) = parsed.upload else {
+        fail WikiError.ApiError { code: "no-upload-result", info: "response has no upload object" }
+    }
+    let result = upload.result ?? ""
+    if result == "Continue" || result == "Success" {
+        let next_filekey = match upload.filekey {
+            .Some(k) => if k.is_empty() { filekey.clone() } else { k },
+            .None => filekey.clone(),
+        }
+        return StashUpload {
+            filekey: next_filekey,
+            offset: upload.offset ?? (offset + chunk_len),
+            filename: upload.filename ?? filename.clone(),
+            result: result.clone(),
+        }
+    }
+    fail WikiError.ApiError { code: "upload-failed", info: result }
+}
+
+/// Finalizes a stashed or chunked upload (`action=upload` form POST).
+/// Sends `filename`, `filekey`, `comment`, a fresh CSRF `token`, and
+/// `ignorewarnings=1` only when `ignore_warnings` is true. Returns the uploaded
+/// filename on `Success`; fails with `upload-failed` for another result or
+/// `no-upload-result` when the response has no `upload` object.
+pub fn commit_stashed_upload(filekey: str, filename: str, comment: str, ignore_warnings: bool) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+    let token = edit_token() ?
+    let params: Vec<(str, str)> = [
+        ("filename", filename.clone()),
+        ("filekey", filekey.clone()),
+        ("comment", comment.clone()),
+        ("token", token.token.clone()),
+    ]
+    if ignore_warnings { params.push(("ignorewarnings", "1")) }
+    let resp = Wiki.request_post("upload", params) ?
+    let parsed: FilesUploadEnvelope = decode_body<FilesUploadEnvelope>(resp.body) ?
+    let .Some(upload) = parsed.upload else {
+        fail WikiError.ApiError { code: "no-upload-result", info: "response has no upload object" }
+    }
+    let result = upload.result ?? ""
+    if result == "Success" {
+        return upload.filename ?? filename.clone()
+    }
+    fail WikiError.ApiError { code: "upload-failed", info: result }
+}
+
+/// Uploads local bytes as a file with a full multipart POST (`action=upload`).
+/// Sends `filename`, `comment`, a fresh CSRF `token`, `ignorewarnings=1` only
+/// when `ignore_warnings` is true, and the bytes as the `file` part. Passing
+/// `ignore_warnings = true` also overwrites an existing file when MediaWiki
+/// would otherwise return a `Warning` (see also `overwrite_file`).
+/// Returns the uploaded filename on `Success`; fails with `upload-failed` for
+/// another result or `no-upload-result` when the response has no `upload` object.
+pub fn upload_file(filename: str, data: Vec<u8>, comment: str, ignore_warnings: bool) -> str needs { Wiki, Upload } fails { WikiError, std.json.Bad } {
+    let token = edit_token() ?
+    let fields: Vec<(str, str)> = [
+        ("filename", filename.clone()),
+        ("comment", comment.clone()),
+        ("token", token.token.clone()),
+    ]
+    if ignore_warnings { fields.push(("ignorewarnings", "1")) }
+    let resp = Upload.post_multipart("upload", fields, "file", filename, data) ?
+    let parsed: FilesUploadEnvelope = decode_body<FilesUploadEnvelope>(resp.body) ?
+    let .Some(upload) = parsed.upload else {
+        fail WikiError.ApiError { code: "no-upload-result", info: "response has no upload object" }
+    }
+    let result = upload.result ?? ""
+    if result == "Success" {
+        return upload.filename ?? filename.clone()
+    }
+    fail WikiError.ApiError { code: "upload-failed", info: result }
+}
+
+/// Overwrites a file with local bytes: `upload_file(filename, data, comment, true)`.
+/// Sends `ignorewarnings=1` so an existing file (or other warnings) does not
+/// abort the upload. Returns the uploaded filename on `Success`.
+pub fn overwrite_file(filename: str, data: Vec<u8>, comment: str) -> str needs { Wiki, Upload } fails { WikiError, std.json.Bad } {
+    upload_file(filename, data, comment, true) ?
+}
+
+/// Uploads local bytes, automatically switching to chunked upload when the
+/// data is larger than `chunk_size` bytes.
+/// `chunk_size == 0` fails with `WikiError.ApiError { code: "bad-chunk-size" }`.
+/// When `data.len() <= chunk_size` this is a single direct `upload_file` call.
+/// Otherwise it sends chunks starting at offset `0` in order (`upload_chunk`
+/// with an empty `filekey` first, which stashes the upload and returns the
+/// server `filekey`; later chunks pass that `filekey` and their offset). MediaWiki
+/// returns `result == "Continue"` for non-final chunks and `result == "Success"`
+/// on the final chunk; both are accepted, and `ignore_warnings` is forwarded to
+/// every chunk request. After the loop it finalizes with
+/// `commit_stashed_upload(filekey, filename, comment, ignore_warnings)`.
+/// The local loop advances the offset by each chunk's length (the next local
+/// slice boundary) rather than trusting the server-reported offset, so a
+/// server that only echoes progress cannot make the loop skip or repeat bytes.
+/// Fails with `no-filekey` when a chunk response has no `filekey`, with
+/// `upload-failed` when a chunk returns another result (such as `Warning`) or
+/// the commit returns a non-`Success` result, and with `bad-chunk-size` when
+/// `chunk_size` is zero. Non-final chunks must also meet MediaWiki's minimum
+/// chunk size (`$wgMinUploadChunkSize`, commonly 1024 bytes).
+pub fn upload_file_chunked(filename: str, data: Vec<u8>, comment: str, chunk_size: u64, ignore_warnings: bool) -> str needs { Wiki, Upload } fails { WikiError, std.json.Bad } {
+    if chunk_size == 0 {
+        fail WikiError.ApiError { code: "bad-chunk-size", info: "chunk_size must be greater than 0" }
+    }
+    let total = data.len()
+    if total <= chunk_size {
+        return upload_file(filename, data, comment, ignore_warnings) ?
+    }
+    let filekey: str = ""
+    let offset: u64 = 0
+    loop (offset: u64 = offset) {
+        if offset >= total { break }
+        let end = if offset + chunk_size > total { total } else { offset + chunk_size }
+        let chunk = data.slice(offset, end)
+        let stashed = upload_chunk(filename, filekey, offset, total, chunk, ignore_warnings) ?
+        if stashed.result != "Continue" && stashed.result != "Success" {
+            fail WikiError.ApiError { code: "upload-failed", info: stashed.result.clone() }
+        }
+        if stashed.filekey.is_empty() {
+            fail WikiError.ApiError { code: "no-filekey", info: "chunk upload response has no filekey" }
+        }
+        filekey = stashed.filekey.clone()
+        continue(end)
+    }
+    if filekey.is_empty() {
+        fail WikiError.ApiError { code: "no-filekey", info: "chunk upload did not return a filekey" }
+    }
+    commit_stashed_upload(filekey, filename, comment, ignore_warnings) ?
 }
 
 /// Returns the direct URL of a file (`file_info(title)?.url`).

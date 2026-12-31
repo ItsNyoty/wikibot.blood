@@ -54,8 +54,20 @@ layer Wiki.WikidataFake: Wiki {
         if id == "Q404" {
             return ApiResponse { ok: true, body: r#"{"entities":{}}"# }
         }
+        if id == "P31" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"entities":{"P31":{"id":"P31","type":"property","datatype":"wikibase-item","labels":{"en":{"language":"en","value":"instance of"},"de":{"language":"de","value":"ist ein"}},"descriptions":{"en":{"language":"en","value":"class of which this subject is a particular instance"}},"aliases":{"en":[{"language":"en","value":"is a"}]},"sitelinks":{"enwiki":{"site":"enwiki","title":"Property:P31"}}}}}"#,
+            }
+        }
         if id != "Q42" {
             fail WikiError.ApiError { code: "no-fixture", info: "no entity fixture for $id" }
+        }
+        if props.contains("labels") && props.contains("descriptions") && props.contains("aliases") && props.contains("sitelinks") {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"entities":{"Q42":{"id":"Q42","labels":{"en":{"language":"en","value":"Douglas Adams"},"de":{"language":"de","value":"Douglas Adams (de)"},"fr":{"language":"fr","value":"Douglas Adams (fr)"}},"descriptions":{"en":{"language":"en","value":"English writer and humorist"},"de":{"language":"de","value":"britischer Autor"},"fr":{"language":"fr","value":"ecrivain britannique"}},"aliases":{"en":[{"language":"en","value":"Douglas Noel Adams"},{"language":"en","value":"Douglas N. Adams"}],"de":[{"language":"de","value":"Douglas Noel Adams"}]},"sitelinks":{"enwiki":{"site":"enwiki","title":"Douglas Adams"},"dewiki":{"site":"dewiki","title":"Douglas Adams"},"frwiki":{"title":"Douglas Adams (fr)"}}}}}"#,
+            }
         }
         if props.contains("labels") {
             return ApiResponse {
@@ -109,7 +121,8 @@ layer Wiki.WikidataFake: Wiki {
         let expected_label = r#"{"labels":{"en":{"language":"en","value":"Douglas Adams"}}}"#
         let expected_de_label = r#"{"labels":{"de":{"language":"de","value":"Douglas \"Noel\" Adams"}}}"#
         let expected_description = r#"{"descriptions":{"en":{"language":"en","value":"English writer and humorist"}}}"#
-        if id == "Q42" && (data == expected_label || data == expected_de_label || data == expected_description) {
+        let expected_escaped = r#"{"labels":{"en\"x":{"language":"en\"x","value":"a\\b"}}}"#
+        if id == "Q42" && (data == expected_label || data == expected_de_label || data == expected_description || data == expected_escaped) {
             return ApiResponse {
                 ok: true,
                 body: r#"{"entity":{"id":"Q42","type":"item"}}"#,
@@ -135,6 +148,10 @@ fn wikidata_labels_error(id: str) -> str needs { Wiki } {
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
@@ -154,6 +171,10 @@ fn wikidata_set_label_error(id: str, lang: str, value: str) -> str needs { Wiki 
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
@@ -173,6 +194,36 @@ fn wikidata_set_description_error(id: str, lang: str, value: str) -> str needs {
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
         WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Classifies the outcome of `wd_item` with an exhaustive catch.
+fn wikidata_item_error(id: str) -> str needs { Wiki } {
+    try {
+        let item = wd_item(id) ?
+        match item {
+            .Some(i) => "ok-${i.id}",
+            .None => "none",
+        }
+    } catch {
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.ApiError { code, .. } => code,
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
@@ -185,6 +236,67 @@ test "wikidata: models have empty constructors" {
     assert Description.new() == Description { lang: "", value: "" }
     assert Alias.new() == Alias { lang: "", value: "" }
     assert Sitelink.new() == Sitelink { site: "", title: "" }
+    let item = Item.new()
+    assert item.id == ""
+    assert item.labels.len() == 0
+    assert item.descriptions.len() == 0
+    assert item.aliases.len() == 0
+    assert item.sitelinks.len() == 0
+    let prop = Property.new()
+    assert prop.id == ""
+    assert prop.datatype == ""
+    assert prop.labels.len() == 0
+    assert prop.descriptions.len() == 0
+    assert prop.aliases.len() == 0
+    assert prop.sitelinks.len() == 0
+}
+
+test "wikidata: wd_item parses labels, descriptions, aliases and sitelinks" {
+    provide { Wiki.WikidataFake } {
+        let maybe = wd_item("Q42") ?
+        let item = maybe ?? Item.new()
+        assert item.id == "Q42"
+        assert item.labels.len() == 3
+        assert item.labels.contains(Label { lang: "en", value: "Douglas Adams" })
+        assert item.labels.contains(Label { lang: "fr", value: "Douglas Adams (fr)" })
+        assert item.descriptions.len() == 3
+        assert item.descriptions.contains(Description { lang: "de", value: "britischer Autor" })
+        assert item.aliases.len() == 3
+        assert item.aliases.contains(Alias { lang: "en", value: "Douglas N. Adams" })
+        assert item.sitelinks.len() == 3
+        assert item.sitelinks.contains(Sitelink { site: "frwiki", title: "Douglas Adams (fr)" })
+        let missing = wd_item("Q0") ?
+        assert missing.is_none()
+        let absent = wd_item("Q404") ?
+        assert absent.is_none()
+    }
+}
+
+test "wikidata: wd_property parses datatype and terms" {
+    provide { Wiki.WikidataFake } {
+        let maybe = wd_property("P31") ?
+        let prop = maybe ?? Property.new()
+        assert prop.id == "P31"
+        assert prop.datatype == "wikibase-item"
+        assert prop.labels.len() == 2
+        assert prop.labels.contains(Label { lang: "en", value: "instance of" })
+        assert prop.descriptions.len() == 1
+        assert prop.descriptions.contains(Description { lang: "en", value: "class of which this subject is a particular instance" })
+        assert prop.aliases.len() == 1
+        assert prop.aliases.contains(Alias { lang: "en", value: "is a" })
+        assert prop.sitelinks.len() == 1
+        assert prop.sitelinks.contains(Sitelink { site: "enwiki", title: "Property:P31" })
+        let missing = wd_property("Q0") ?
+        assert missing.is_none()
+    }
+}
+
+test "wikidata: wd_item maps API errors and bad JSON" {
+    provide { Wiki.WikidataFake } {
+        assert wikidata_item_error("QBlocked") == "userblocked"
+        assert wikidata_item_error("QBadJson") == "badjson"
+        assert wikidata_item_error("QApiError") == "some-error"
+    }
 }
 
 test "wikidata: wd_labels maps languages and values" {
@@ -252,6 +364,13 @@ test "wikidata: wd_set_label sends correct data + token and returns true" {
 test "wikidata: wd_set_label JSON-encodes quotes in value" {
     provide { Wiki.WikidataFake } {
         let ok = wd_set_label("Q42", "de", "Douglas \"Noel\" Adams") ?
+        assert ok
+    }
+}
+
+test "wikidata: wd_set_label JSON-encodes the language key and name" {
+    provide { Wiki.WikidataFake } {
+        let ok = wd_set_label("Q42", "en\"x", "a\\b") ?
         assert ok
     }
 }

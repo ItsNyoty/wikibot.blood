@@ -55,6 +55,53 @@ pub fn Sitelink.new() -> Sitelink {
     Sitelink { site: "", title: "" }
 }
 
+/// A Wikidata item (`Q...`): its id, labels, descriptions, aliases and
+/// sitelinks. Fetch one with `wd_item(id)`.
+@derive(std.Json, std.Eq)
+pub struct Item {
+    pub id: str,
+    pub labels: Vec<Label>,
+    pub descriptions: Vec<Description>,
+    pub aliases: Vec<Alias>,
+    pub sitelinks: Vec<Sitelink>,
+}
+
+/// Creates an empty `Item`.
+pub fn Item.new() -> Item {
+    Item {
+        id: "",
+        labels: Vec.new<Label>(),
+        descriptions: Vec.new<Description>(),
+        aliases: Vec.new<Alias>(),
+        sitelinks: Vec.new<Sitelink>(),
+    }
+}
+
+/// A Wikidata property (`P...`): its id, datatype (`wikibase-item`, `string`,
+/// `time`, `url`, ...), labels, descriptions, aliases and sitelinks. Fetch one
+/// with `wd_property(id)`.
+@derive(std.Json, std.Eq)
+pub struct Property {
+    pub id: str,
+    pub datatype: str,
+    pub labels: Vec<Label>,
+    pub descriptions: Vec<Description>,
+    pub aliases: Vec<Alias>,
+    pub sitelinks: Vec<Sitelink>,
+}
+
+/// Creates an empty `Property`.
+pub fn Property.new() -> Property {
+    Property {
+        id: "",
+        datatype: "",
+        labels: Vec.new<Label>(),
+        descriptions: Vec.new<Description>(),
+        aliases: Vec.new<Alias>(),
+        sitelinks: Vec.new<Sitelink>(),
+    }
+}
+
 // ----- Decode targets (local `Wd*` Option-field structs) -----
 
 /// A language/value term as returned inside `labels`/`descriptions`/`aliases`.
@@ -76,6 +123,7 @@ pub struct WdSitelinkRaw {
 pub struct WdEntityRaw {
     pub id: Option<str>,
     pub missing: Option<std.json.Value>,
+    pub datatype: Option<str>,
     pub labels: Option<Map<str, WdTermRaw>>,
     pub descriptions: Option<Map<str, WdTermRaw>>,
     pub aliases: Option<Map<str, Vec<WdTermRaw>>>,
@@ -124,9 +172,12 @@ fn wd_get_entity(id: str, prop: str) -> Option<WdEntityRaw> needs { Wiki } fails
 
 /// Builds the `data` JSON payload for setting a single label or description:
 /// `{"<kind>":{"<lang>":{"language":"<lang>","value":<json-encoded value>}}}`.
+/// Both `lang` (used as an object key and as `language`) and `value` are
+/// JSON-encoded, so quotes or backslashes in either cannot break the payload.
 fn wd_term_data(kind: str, lang: str, value: str) -> str {
-    let encoded = std.json.encode(value.clone())
-    "{\"${kind}\":{\"${lang}\":{\"language\":\"${lang}\",\"value\":${encoded}}}}"
+    let encoded_lang = std.json.encode(lang.clone())
+    let encoded_value = std.json.encode(value.clone())
+    "{\"${kind}\":{${encoded_lang}:{\"language\":${encoded_lang},\"value\":${encoded_value}}}}"
 }
 
 /// Decodes a `wbeditentity` response body and returns true when it contains
@@ -137,6 +188,98 @@ fn wd_edit_result(body: str) -> bool fails { WikiError, std.json.Bad } {
         .Some(_) => true,
         .None => fail WikiError.ApiError { code: "no-entity", info: "response has no entity" },
     }
+}
+
+/// Maps a raw term map (`language -> {language, value}`) to `Label`s in map
+/// iteration order, falling back to the map key for `lang`.
+priv fn wd_map_labels(m: Map<str, WdTermRaw>) -> Vec<Label> {
+    let out = Vec.new<Label>()
+    let keys = m.keys_view().to_vec()
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= keys.len() { break }
+        let k = keys.get_cloned(i) ?? ""
+        match m.get_cloned(k.clone()) {
+            .Some(term) => out.push(Label {
+                lang: term.language ?? k.clone(),
+                value: term.value ?? "",
+            }),
+            .None => (),
+        }
+        continue(i + 1)
+    }
+    out
+}
+
+/// Maps a raw term map to `Description`s in map iteration order.
+priv fn wd_map_descriptions(m: Map<str, WdTermRaw>) -> Vec<Description> {
+    let out = Vec.new<Description>()
+    let keys = m.keys_view().to_vec()
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= keys.len() { break }
+        let k = keys.get_cloned(i) ?? ""
+        match m.get_cloned(k.clone()) {
+            .Some(term) => out.push(Description {
+                lang: term.language ?? k.clone(),
+                value: term.value ?? "",
+            }),
+            .None => (),
+        }
+        continue(i + 1)
+    }
+    out
+}
+
+/// Maps a raw alias map (`language -> [terms]`) to flattened `Alias`es.
+priv fn wd_map_aliases(m: Map<str, Vec<WdTermRaw>>) -> Vec<Alias> {
+    let out = Vec.new<Alias>()
+    let keys = m.keys_view().to_vec()
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= keys.len() { break }
+        let k = keys.get_cloned(i) ?? ""
+        match m.get_cloned(k.clone()) {
+            .Some(terms) => {
+                let j: u64 = 0
+                loop (j: u64 = j) {
+                    if j >= terms.len() { break }
+                    match terms.get_cloned(j) {
+                        .Some(term) => out.push(Alias {
+                            lang: term.language ?? k.clone(),
+                            value: term.value ?? "",
+                        }),
+                        .None => (),
+                    }
+                    continue(j + 1)
+                }
+            },
+            .None => (),
+        }
+        continue(i + 1)
+    }
+    out
+}
+
+/// Maps a raw sitelink map to `Sitelink`s, falling back to the map key for
+/// `site`.
+priv fn wd_map_sitelinks(m: Map<str, WdSitelinkRaw>) -> Vec<Sitelink> {
+    let out = Vec.new<Sitelink>()
+    let keys = m.keys_view().to_vec()
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= keys.len() { break }
+        let k = keys.get_cloned(i) ?? ""
+        match m.get_cloned(k.clone()) {
+            .Some(sl) => out.push(Sitelink {
+                site: sl.site ?? k.clone(),
+                title: sl.title ?? "",
+            }),
+            .None => (),
+        }
+        continue(i + 1)
+    }
+    out
 }
 
 // ----- Reads -----
@@ -266,6 +409,72 @@ pub fn wd_sitelinks(id: str) -> Vec<Sitelink> needs { Wiki } fails { WikiError, 
         .None => (),
     }
     out
+}
+
+/// Fetches item `id` (`wbgetentities` with labels, descriptions, aliases and
+/// sitelinks) as an `Item`. Returns `None` when the entity is missing or the
+/// response has no such entity.
+pub fn wd_item(id: str) -> Option<Item> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let maybe = wd_get_entity(id, "labels|descriptions|aliases|sitelinks") ?
+    let .Some(entity) = maybe else { return .None }
+    let item_id = entity.id ?? id.clone()
+    let labels = match entity.labels {
+        .Some(m) => wd_map_labels(m),
+        .None => Vec.new<Label>(),
+    }
+    let descriptions = match entity.descriptions {
+        .Some(m) => wd_map_descriptions(m),
+        .None => Vec.new<Description>(),
+    }
+    let aliases = match entity.aliases {
+        .Some(m) => wd_map_aliases(m),
+        .None => Vec.new<Alias>(),
+    }
+    let sitelinks = match entity.sitelinks {
+        .Some(m) => wd_map_sitelinks(m),
+        .None => Vec.new<Sitelink>(),
+    }
+    .Some(Item {
+        id: item_id,
+        labels: labels,
+        descriptions: descriptions,
+        aliases: aliases,
+        sitelinks: sitelinks,
+    })
+}
+
+/// Fetches property `id` (`wbgetentities` with datatype and terms) as a
+/// `Property`. Returns `None` when the entity is missing or the response has
+/// no such entity.
+pub fn wd_property(id: str) -> Option<Property> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let maybe = wd_get_entity(id, "datatype|labels|descriptions|aliases|sitelinks") ?
+    let .Some(entity) = maybe else { return .None }
+    let prop_id = entity.id ?? id.clone()
+    let datatype = entity.datatype ?? ""
+    let labels = match entity.labels {
+        .Some(m) => wd_map_labels(m),
+        .None => Vec.new<Label>(),
+    }
+    let descriptions = match entity.descriptions {
+        .Some(m) => wd_map_descriptions(m),
+        .None => Vec.new<Description>(),
+    }
+    let aliases = match entity.aliases {
+        .Some(m) => wd_map_aliases(m),
+        .None => Vec.new<Alias>(),
+    }
+    let sitelinks = match entity.sitelinks {
+        .Some(m) => wd_map_sitelinks(m),
+        .None => Vec.new<Sitelink>(),
+    }
+    .Some(Property {
+        id: prop_id,
+        datatype: datatype,
+        labels: labels,
+        descriptions: descriptions,
+        aliases: aliases,
+        sitelinks: sitelinks,
+    })
 }
 
 // ----- Writes -----

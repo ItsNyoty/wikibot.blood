@@ -1,0 +1,309 @@
+namespace wikibot.blood
+
+// Wikidata Lexeme / Form / Sense read helpers (`wbgetentities`). All
+// functions declare `needs { Wiki }` so tests can provide a fake layer and
+// production can provide `Wiki.LiveAt` pointed at Wikidata's API endpoint.
+//
+// `wbgetentities` returns the full lexeme (lemmas, forms, senses and claims)
+// for `ids=L...` without `props`; the per-entity props accepted for items and
+// properties (`labels`, `forms`, ...) are not accepted for lexeme fields.
+
+// ----- Models -----
+
+/// One form of a lexeme (`L...-F...`): its id, representations (language/value
+/// terms, using `Label`) and grammatical feature item IDs.
+@derive(std.Json, std.Eq)
+pub struct Form {
+    pub id: str,
+    pub representations: Vec<Label>,
+    pub grammatical_features: Vec<str>,
+}
+
+/// Creates an empty `Form`.
+pub fn Form.new() -> Form {
+    Form {
+        id: "",
+        representations: Vec.new<Label>(),
+        grammatical_features: Vec.new<str>(),
+    }
+}
+
+/// One sense of a lexeme (`L...-S...`): its id and glosses (language/value
+/// terms, using `Label`).
+@derive(std.Json, std.Eq)
+pub struct Sense {
+    pub id: str,
+    pub glosses: Vec<Label>,
+}
+
+/// Creates an empty `Sense`.
+pub fn Sense.new() -> Sense {
+    Sense {
+        id: "",
+        glosses: Vec.new<Label>(),
+    }
+}
+
+/// A Wikidata lexeme (`L...`): its id, language item ID, lexical category item
+/// ID, lemmas, forms and senses. Fetch one with `wd_lexeme(id)`.
+@derive(std.Json, std.Eq)
+pub struct Lexeme {
+    pub id: str,
+    pub language: str,
+    pub lexical_category: str,
+    pub lemmas: Vec<Label>,
+    pub forms: Vec<Form>,
+    pub senses: Vec<Sense>,
+}
+
+/// Creates an empty `Lexeme`.
+pub fn Lexeme.new() -> Lexeme {
+    Lexeme {
+        id: "",
+        language: "",
+        lexical_category: "",
+        lemmas: Vec.new<Label>(),
+        forms: Vec.new<Form>(),
+        senses: Vec.new<Sense>(),
+    }
+}
+
+// ----- Decode targets -----
+
+/// A form object inside a lexeme or a direct `wbgetentities` response.
+@derive(std.Json)
+pub struct WdFormRaw {
+    pub id: Option<str>,
+    pub missing: Option<std.json.Value>,
+    pub representations: Option<Map<str, WdTermRaw>>,
+    @std.Json(rename: "grammaticalFeatures")
+    pub grammatical_features: Option<Vec<str>>,
+}
+
+/// A sense object inside a lexeme or a direct `wbgetentities` response.
+@derive(std.Json)
+pub struct WdSenseRaw {
+    pub id: Option<str>,
+    pub missing: Option<std.json.Value>,
+    pub glosses: Option<Map<str, WdTermRaw>>,
+}
+
+/// One lexeme entry in a `wbgetentities` response.
+@derive(std.Json)
+pub struct WdLexemeRaw {
+    pub id: Option<str>,
+    pub missing: Option<std.json.Value>,
+    pub language: Option<str>,
+    @std.Json(rename: "lexicalCategory")
+    pub lexical_category: Option<str>,
+    pub lemmas: Option<Map<str, WdTermRaw>>,
+    pub forms: Option<Vec<WdFormRaw>>,
+    pub senses: Option<Vec<WdSenseRaw>>,
+}
+
+/// Top-level `wbgetentities` response for a lexeme.
+@derive(std.Json)
+pub struct WdLexemeResponse {
+    pub entities: Option<Map<str, WdLexemeRaw>>,
+}
+
+/// Top-level `wbgetentities` response for a form.
+@derive(std.Json)
+pub struct WdFormResponse {
+    pub entities: Option<Map<str, WdFormRaw>>,
+}
+
+/// Top-level `wbgetentities` response for a sense.
+@derive(std.Json)
+pub struct WdSenseResponse {
+    pub entities: Option<Map<str, WdSenseRaw>>,
+}
+
+// ----- Helpers -----
+
+/// Maps a raw language/value term map to `Label`s in map iteration order,
+/// falling back to the map key for `lang`.
+priv fn wdl_terms_map(m: Map<str, WdTermRaw>) -> Vec<Label> {
+    let out = Vec.new<Label>()
+    let keys = m.keys_view().to_vec()
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= keys.len() { break }
+        let k = keys.get_cloned(i) ?? ""
+        match m.get_cloned(k.clone()) {
+            .Some(term) => out.push(Label {
+                lang: term.language ?? k.clone(),
+                value: term.value ?? "",
+            }),
+            .None => (),
+        }
+        continue(i + 1)
+    }
+    out
+}
+
+/// Builds a `Form` from a raw form object.
+priv fn wdl_form_from_raw(move raw: WdFormRaw, fallback_id: str) -> Form {
+    let id = raw.id ?? fallback_id
+    let representations = match raw.representations {
+        .Some(m) => wdl_terms_map(m),
+        .None => Vec.new<Label>(),
+    }
+    let grammatical_features = raw.grammatical_features ?? Vec.new<str>()
+    Form {
+        id: id,
+        representations: representations,
+        grammatical_features: grammatical_features,
+    }
+}
+
+/// Builds a `Sense` from a raw sense object.
+priv fn wdl_sense_from_raw(move raw: WdSenseRaw, fallback_id: str) -> Sense {
+    let id = raw.id ?? fallback_id
+    let glosses = match raw.glosses {
+        .Some(m) => wdl_terms_map(m),
+        .None => Vec.new<Label>(),
+    }
+    Sense { id: id, glosses: glosses }
+}
+
+/// Builds a `Lexeme` from a raw lexeme object.
+priv fn wdl_lexeme_from_raw(move raw: WdLexemeRaw, fallback_id: str) -> Lexeme {
+    let id = raw.id ?? fallback_id
+    let language = raw.language ?? ""
+    let lexical_category = raw.lexical_category ?? ""
+    let lemmas = match raw.lemmas {
+        .Some(m) => wdl_terms_map(m),
+        .None => Vec.new<Label>(),
+    }
+    let forms = Vec.new<Form>()
+    match raw.forms {
+        .Some(list) => {
+            let i: u64 = 0
+            loop (i: u64 = i) {
+                if i >= list.len() { break }
+                match list.get_cloned(i) {
+                    .Some(f) => forms.push(wdl_form_from_raw(move f, "")),
+                    .None => (),
+                }
+                continue(i + 1)
+            }
+        },
+        .None => (),
+    }
+    let senses = Vec.new<Sense>()
+    match raw.senses {
+        .Some(list) => {
+            let i: u64 = 0
+            loop (i: u64 = i) {
+                if i >= list.len() { break }
+                match list.get_cloned(i) {
+                    .Some(s) => senses.push(wdl_sense_from_raw(move s, "")),
+                    .None => (),
+                }
+                continue(i + 1)
+            }
+        },
+        .None => (),
+    }
+    Lexeme {
+        id: id,
+        language: language,
+        lexical_category: lexical_category,
+        lemmas: lemmas,
+        forms: forms,
+        senses: senses,
+    }
+}
+
+// ----- Reads -----
+
+/// Fetches lexeme `id` (`wbgetentities&ids=<id>`) with its lemmas, forms and
+/// senses. Returns `None` when the entity is missing or absent from the
+/// response.
+pub fn wd_lexeme(id: str) -> Option<Lexeme> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("wbgetentities", [
+        ("ids", id.clone()),
+    ]) ?
+    let parsed: WdLexemeResponse = decode_body<WdLexemeResponse>(resp.body) ?
+    match parsed.entities {
+        .Some(m) => match m.get_cloned(id.clone()) {
+            .Some(raw) => match raw.missing {
+                .Some(_) => .None,
+                .None => .Some(wdl_lexeme_from_raw(move raw, id)),
+            },
+            .None => .None,
+        },
+        .None => .None,
+    }
+}
+
+/// Fetches form `id` (`L...-F...`) directly (`wbgetentities&ids=<id>`) with
+/// its representations and grammatical features. Returns `None` when the
+/// entity is missing or absent from the response.
+pub fn wd_form(id: str) -> Option<Form> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("wbgetentities", [
+        ("ids", id.clone()),
+    ]) ?
+    let parsed: WdFormResponse = decode_body<WdFormResponse>(resp.body) ?
+    match parsed.entities {
+        .Some(m) => match m.get_cloned(id.clone()) {
+            .Some(raw) => match raw.missing {
+                .Some(_) => .None,
+                .None => .Some(wdl_form_from_raw(move raw, id)),
+            },
+            .None => .None,
+        },
+        .None => .None,
+    }
+}
+
+/// Fetches sense `id` (`L...-S...`) directly (`wbgetentities&ids=<id>`) with
+/// its glosses. Returns `None` when the entity is missing or absent from the
+/// response.
+pub fn wd_sense(id: str) -> Option<Sense> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("wbgetentities", [
+        ("ids", id.clone()),
+    ]) ?
+    let parsed: WdSenseResponse = decode_body<WdSenseResponse>(resp.body) ?
+    match parsed.entities {
+        .Some(m) => match m.get_cloned(id.clone()) {
+            .Some(raw) => match raw.missing {
+                .Some(_) => .None,
+                .None => .Some(wdl_sense_from_raw(move raw, id)),
+            },
+            .None => .None,
+        },
+        .None => .None,
+    }
+}
+
+/// Fetches the lemmas of lexeme `id`. Returns an empty Vec when the lexeme is
+/// missing.
+pub fn wd_lexeme_lemmas(id: str) -> Vec<Label> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let maybe = wd_lexeme(id) ?
+    match maybe {
+        .Some(lex) => lex.lemmas,
+        .None => Vec.new<Label>(),
+    }
+}
+
+/// Fetches the forms of lexeme `id`. Returns an empty Vec when the lexeme is
+/// missing.
+pub fn wd_lexeme_forms(id: str) -> Vec<Form> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let maybe = wd_lexeme(id) ?
+    match maybe {
+        .Some(lex) => lex.forms,
+        .None => Vec.new<Form>(),
+    }
+}
+
+/// Fetches the senses of lexeme `id`. Returns an empty Vec when the lexeme is
+/// missing.
+pub fn wd_lexeme_senses(id: str) -> Vec<Sense> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let maybe = wd_lexeme(id) ?
+    match maybe {
+        .Some(lex) => lex.senses,
+        .None => Vec.new<Sense>(),
+    }
+}

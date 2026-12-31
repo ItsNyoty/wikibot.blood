@@ -137,6 +137,10 @@ test "watchlist: errors map through exhaustive WikiError catch" {
             WikiError.JsonError { .. } => "jsonerror",
             WikiError.NotLoggedIn => "notloggedin",
             WikiError.UserBlocked { info } => "userblocked",
+            WikiError.SpamblacklistError { .. } => "spamblacklist",
+            WikiError.CaptchaError { .. } => "captcha",
+            WikiError.ReadOnly { .. } => "readonly",
+            WikiError.RateLimited { .. } => "ratelimited",
             std.json.Bad { .. } => "badjson",
         }
         assert result == ""

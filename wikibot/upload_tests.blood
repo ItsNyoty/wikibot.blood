@@ -1,0 +1,77 @@
+namespace wikibot.blood
+
+// Tests for upload.blood: multipart body construction (exact bytes, field
+// escaping, binary payloads) and the `Upload.Fake` layer.
+
+/// Calls `Upload.post_multipart` against the provided layer and returns the
+/// error code (or "ok"), with an exhaustive catch over every `WikiError` variant.
+fn upload_probe() -> str needs { Upload } {
+    try {
+        let _ = Upload.post_multipart("upload", [("filename", "File:X.png")], "file", "X.png", std.bytes.of_str("x")) ?
+        "ok"
+    } catch {
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.ApiError { code, .. } => code,
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.SpamblacklistError { .. } => "spamblacklist",
+        WikiError.CaptchaError { .. } => "captcha",
+        WikiError.ReadOnly { .. } => "readonly",
+        WikiError.RateLimited { .. } => "ratelimited",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+    }
+}
+
+test "upload: multipart_content_type names the fixed boundary" {
+    assert MULTIPART_BOUNDARY == "wikibot-blood-boundary-7MA4YWxkTrZu0gW"
+    assert multipart_content_type() == "multipart/form-data; boundary=wikibot-blood-boundary-7MA4YWxkTrZu0gW"
+}
+
+test "upload: multipart_body encodes fields and file part exactly" {
+    let fields: Vec<(str, str)> = [
+        ("filename", "File:Example.png"),
+        ("token", "tok"),
+    ]
+    let body = multipart_body(fields, "file", "Example.png", std.bytes.of_str("PNG"))
+    let text = std.text.from_utf8(body) ?
+    let expected = "--${MULTIPART_BOUNDARY}\r\nContent-Disposition: form-data; name=\"filename\"\r\n\r\nFile:Example.png\r\n--${MULTIPART_BOUNDARY}\r\nContent-Disposition: form-data; name=\"token\"\r\n\r\ntok\r\n--${MULTIPART_BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Example.png\"\r\nContent-Type: application/octet-stream\r\n\r\nPNG\r\n--${MULTIPART_BOUNDARY}--\r\n"
+    assert text == expected
+    assert text.starts_with("--${MULTIPART_BOUNDARY}\r\n")
+    assert text.ends_with("--${MULTIPART_BOUNDARY}--\r\n")
+}
+
+test "upload: multipart_body keeps raw binary bytes intact" {
+    let fields: Vec<(str, str)> = [("filename", "File:Bin.png")]
+    let data = Vec.new<u8>()
+    data.push_byte(255)
+    data.push_byte(0)
+    data.push_byte(10)
+    let body = multipart_body(fields, "file", "Bin.png", data)
+    let expected = Vec.new<u8>()
+    expected.push_str("--${MULTIPART_BOUNDARY}\r\nContent-Disposition: form-data; name=\"filename\"\r\n\r\nFile:Bin.png\r\n--${MULTIPART_BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Bin.png\"\r\nContent-Type: application/octet-stream\r\n\r\n")
+    expected.push_byte(255)
+    expected.push_byte(0)
+    expected.push_byte(10)
+    expected.push_str("\r\n--${MULTIPART_BOUNDARY}--\r\n")
+    assert std.bytes.eq(body, expected)
+}
+
+test "upload: multipart_body escapes quotes, backslashes and newlines in headers" {
+    let fields: Vec<(str, str)> = [("na\"me", "va\\lue")]
+    let body = multipart_body(fields, "fi\"eld", "a\"b\\c\r\nd.png", std.bytes.of_str("x"))
+    let text = std.text.from_utf8(body) ?
+    assert text.contains("name=\"na\\\"me\"")
+    // CR/LF in a filename are dropped, so the header stays on one line.
+    assert text.contains("name=\"fi\\\"eld\"; filename=\"a\\\"b\\\\cd.png\"\r\nContent-Type: application/octet-stream")
+    assert text.contains("\r\n\r\nva\\lue\r\n")
+}
+
+test "upload: Upload.Fake fails with no-fixture" {
+    provide { Upload.Fake } {
+        assert upload_probe() == "no-fixture"
+    }
+}

@@ -1,0 +1,374 @@
+namespace wikibot.blood
+
+// Tests for grants.blood: the pure OAuth grant catalogue (37 grants, 6 categories,
+// risk ratings, lookups and helpers). No Wiki layer is needed.
+
+/// True when `s` is a non-empty lowercase slug of ASCII a-z, 0-9 and hyphens.
+priv fn grants_is_slug(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        let b: u8 = s.byte(i)
+        if b >= 97u8 && b <= 122u8 { continue }
+        if b >= 48u8 && b <= 57u8 { continue }
+        if b == 45u8 { continue }
+        return false
+    }
+    true
+}
+
+/// True when `r` is one of the four allowed risk values.
+priv fn grants_is_risk(r: str) -> bool {
+    r == "" || r == "vandalism" || r == "security" || r == "internal"
+}
+
+/// True when `list` contains `needle`.
+priv fn grants_contains(list: Vec<str>, needle: str) -> bool {
+    for i in 0..list.len() {
+        if list[i] == needle { return true }
+    }
+    false
+}
+
+/// Asserts that name and id lookups find the same grant with the given fields.
+priv fn grants_assert_lookup(name: str, id: str, category: str, risk: str) {
+    match oauth_grant(name) {
+        .Some(g) => {
+            assert g.name == name
+            assert g.id == id
+            assert g.category == category
+            assert g.risk == risk
+        },
+        .None => assert false,
+    }
+    match oauth_grant_by_id(id) {
+        .Some(g) => {
+            assert g.name == name
+            assert g.id == id
+            assert g.category == category
+            assert g.risk == risk
+        },
+        .None => assert false,
+    }
+}
+
+test "grants: count is 37" {
+    assert oauth_grant_count() == 37
+    assert oauth_grants().len() == 37
+}
+
+test "grants: six categories in order" {
+    let cats = oauth_grant_categories()
+    assert cats.len() == 6
+    assert cats[0] == "Read & basic"
+    assert cats[1] == "Editing"
+    assert cats[2] == "Files"
+    assert cats[3] == "Patrol & moderation"
+    assert cats[4] == "Account & misc"
+    assert cats[5] == "Global & advanced"
+}
+
+test "grants: category counts are 5, 8, 2, 10, 6, 6" {
+    let cats = oauth_grant_categories()
+    let counts: Vec<u64> = [5, 8, 2, 10, 6, 6]
+    let total: u64 = 0
+    for i in 0..cats.len() {
+        let in_cat = oauth_grants_in(cats[i].clone())
+        assert in_cat.len() == counts[i]
+        for j in 0..in_cat.len() {
+            let g = in_cat.get_cloned(j) ?? OAuthGrant.new()
+            assert g.category == cats[i]
+        }
+        total = total + in_cat.len()
+    }
+    assert total == 37
+}
+
+test "grants: unknown or empty category is empty" {
+    assert oauth_grants_in("Unknown").len() == 0
+    assert oauth_grants_in("General").len() == 0
+    assert oauth_grants_in("Read & Basic").len() == 0
+    assert oauth_grants_in("").len() == 0
+}
+
+test "grants: categories partition the catalogue in ROADMAP order" {
+    let all = oauth_grants()
+    let cats = oauth_grant_categories()
+    for i in 0..all.len() {
+        let g = all.get_cloned(i) ?? OAuthGrant.new()
+        assert grants_contains(cats, g.category)
+    }
+    let expected: Vec<str> = [
+        "Basic rights",
+        "Access private information",
+        "Edit existing pages",
+        "Edit your watchlist",
+        "Upload new files",
+        "Upload, replace, and move files",
+        "Patrol changes to pages",
+        "Import revisions",
+        "Send email to other users",
+        "Access two-factor authentication (OATH) information for self and others",
+        "Globally block or unblock a user",
+        "Access checkuser data for temporary accounts",
+    ]
+    let positions: Vec<u64> = [0, 4, 5, 12, 13, 14, 15, 24, 25, 30, 31, 36]
+    for i in 0..positions.len() {
+        let g = all.get_cloned(positions[i]) ?? OAuthGrant.new()
+        assert g.name == expected[i]
+    }
+}
+
+test "grants: names and ids are unique" {
+    let all = oauth_grants()
+    for i in 0..all.len() {
+        let a = all.get_cloned(i) ?? OAuthGrant.new()
+        for j in 0..all.len() {
+            if i == j { continue }
+            let b = all.get_cloned(j) ?? OAuthGrant.new()
+            assert a.name != b.name
+            assert a.id != b.id
+        }
+    }
+}
+
+test "grants: fields are non-empty and well-formed" {
+    let all = oauth_grants()
+    for i in 0..all.len() {
+        let g = all.get_cloned(i) ?? OAuthGrant.new()
+        assert !g.id.is_empty()
+        assert grants_is_slug(g.id)
+        assert !g.category.is_empty()
+        assert !g.name.is_empty()
+        assert !g.description.is_empty()
+        assert g.description.len() >= 40
+        assert grants_is_risk(g.risk)
+        for j in 0..g.functions.len() {
+            let fn_name = g.functions[j].clone()
+            assert !fn_name.is_empty()
+            assert !fn_name.contains(" ")
+        }
+    }
+}
+
+test "grants: every name lookup returns matching grant" {
+    let all = oauth_grants()
+    for i in 0..all.len() {
+        let g = all.get_cloned(i) ?? OAuthGrant.new()
+        match oauth_grant(g.name) {
+            .Some(found) => {
+                assert found.id == g.id
+                assert found.category == g.category
+                assert found.risk == g.risk
+                assert found.description == g.description
+                assert found.functions == g.functions
+            },
+            .None => assert false,
+        }
+    }
+}
+
+test "grants: every id lookup returns matching grant" {
+    let all = oauth_grants()
+    for i in 0..all.len() {
+        let g = all.get_cloned(i) ?? OAuthGrant.new()
+        match oauth_grant_by_id(g.id) {
+            .Some(found) => {
+                assert found.name == g.name
+                assert found.category == g.category
+                assert found.risk == g.risk
+                assert found.description == g.description
+            },
+            .None => assert false,
+        }
+    }
+}
+
+test "grants: unknown name and id lookups return None" {
+    assert oauth_grant("No such grant").is_none()
+    assert oauth_grant("").is_none()
+    assert oauth_grant("basic rights").is_none()
+    assert oauth_grant("Basic rights ").is_none()
+    assert oauth_grant("Delete pages, revisions and log entries").is_none()
+    assert oauth_grant_by_id("").is_none()
+    assert oauth_grant_by_id("no-such-grant").is_none()
+    assert oauth_grant_by_id("Basic rights").is_none()
+    assert oauth_grant_by_id("basic_rights").is_none()
+    assert oauth_grant_by_id("delete-pages-revisions-and-log-entries").is_some()
+}
+
+test "grants: known name lookups and id slug examples" {
+    grants_assert_lookup("Basic rights", "basic-rights", "Read & basic", "")
+    grants_assert_lookup("Edit existing pages", "edit-existing-pages", "Editing", "")
+    grants_assert_lookup("Upload new files", "upload-new-files", "Files", "")
+    grants_assert_lookup("Delete pages, revisions, and log entries", "delete-pages-revisions-and-log-entries", "Patrol & moderation", "vandalism")
+    grants_assert_lookup("Access checkuser data", "access-checkuser-data", "Global & advanced", "security")
+    grants_assert_lookup("Edit protected pages", "edit-protected-pages", "Editing", "vandalism")
+    grants_assert_lookup("Edit your user CSS/JSON/JavaScript", "edit-your-user-css-json-javascript", "Editing", "security")
+    grants_assert_lookup("Manage your OAuth clients", "manage-your-oauth-clients", "Account & misc", "internal")
+    grants_assert_lookup("Access two-factor authentication (OATH) information for self and others", "access-two-factor-authentication-oath-information-for-self-and-others", "Account & misc", "internal")
+    grants_assert_lookup("Access protected variables in Abuse Filters", "access-protected-variables-in-abuse-filters", "Global & advanced", "")
+    grants_assert_lookup("Access checkuser data for temporary accounts", "access-checkuser-data-for-temporary-accounts", "Global & advanced", "")
+}
+
+test "grants: flagged names carry their risk rating" {
+    let vandalism: Vec<str> = [
+        "Edit protected pages",
+        "Edit the MediaWiki namespace and sitewide/user JSON",
+        "Block and unblock users",
+        "View deleted files and pages",
+        "Delete pages, revisions, and log entries",
+        "Protect and unprotect pages",
+        "Merge page histories",
+        "Globally block or unblock a user",
+        "Forcibly create a local account for a global account",
+    ]
+    for i in 0..vandalism.len() {
+        let name = vandalism[i].clone()
+        assert oauth_grant_risk(name) == .Some("vandalism")
+    }
+    let security: Vec<str> = [
+        "Edit your user CSS/JSON/JavaScript",
+        "Edit your user preferences and JSON configuration",
+        "Edit sitewide and user CSS/JS",
+        "View restricted log entries",
+        "Hide users and suppress revisions",
+        "Import revisions",
+        "Send email to other users",
+        "Create accounts",
+        "Manage global account status",
+        "Access checkuser data",
+    ]
+    for i in 0..security.len() {
+        let name = security[i].clone()
+        assert oauth_grant_risk(name) == .Some("security")
+    }
+    let internal: Vec<str> = [
+        "Manage your OAuth clients",
+        "Access two-factor authentication (OATH) information for self and others",
+    ]
+    for i in 0..internal.len() {
+        let name = internal[i].clone()
+        assert oauth_grant_risk(name) == .Some("internal")
+    }
+}
+
+test "grants: unflagged names return Some empty string" {
+    let unflagged: Vec<str> = [
+        "Basic rights",
+        "High-volume (bot) access",
+        "View your watchlist",
+        "Read my notifications",
+        "Access private information",
+        "Edit existing pages",
+        "Create, edit, and move pages",
+        "Edit your watchlist",
+        "Upload new files",
+        "Upload, replace, and move files",
+        "Patrol changes to pages",
+        "Rollback changes to pages",
+        "Manage your login sessions",
+        "Create short URLs",
+        "Access protected variables in Abuse Filters",
+        "Access checkuser data for temporary accounts",
+    ]
+    for i in 0..unflagged.len() {
+        let name = unflagged[i].clone()
+        assert oauth_grant_risk(name) == .Some("")
+    }
+    assert oauth_grant_risk("No such grant").is_none()
+    assert oauth_grant_risk("").is_none()
+}
+
+test "grants: risk totals match the catalogue" {
+    let all = oauth_grants()
+    let none: u64 = 0
+    let vandalism: u64 = 0
+    let security: u64 = 0
+    let internal: u64 = 0
+    for i in 0..all.len() {
+        let g = all.get_cloned(i) ?? OAuthGrant.new()
+        match oauth_grant_risk(g.name) {
+            .Some(r) => {
+                if r == "" {
+                    none = none + 1
+                } else if r == "vandalism" {
+                    vandalism = vandalism + 1
+                } else if r == "security" {
+                    security = security + 1
+                } else if r == "internal" {
+                    internal = internal + 1
+                } else {
+                    assert false
+                }
+            },
+            .None => assert false,
+        }
+    }
+    assert none == 16
+    assert vandalism == 9
+    assert security == 10
+    assert internal == 2
+    assert none + vandalism + security + internal == 37
+}
+
+test "grants: OAuthGrant.new is an empty placeholder" {
+    let g = OAuthGrant.new()
+    assert g.id == ""
+    assert g.category == ""
+    assert g.name == ""
+    assert g.risk == ""
+    assert g.description == ""
+    assert g.functions.len() == 0
+}
+
+test "grants: representative helper mappings" {
+    let basic = oauth_grant("Basic rights") ?? OAuthGrant.new()
+    assert grants_contains(basic.functions, "user_info")
+
+    let existing = oauth_grant("Edit existing pages") ?? OAuthGrant.new()
+    assert grants_contains(existing.functions, "edit_page")
+    assert grants_contains(existing.functions, "edit_page_with")
+
+    let create = oauth_grant("Create, edit, and move pages") ?? OAuthGrant.new()
+    assert grants_contains(create.functions, "create_page")
+    assert grants_contains(create.functions, "move_page")
+
+    let watch = oauth_grant("Edit your watchlist") ?? OAuthGrant.new()
+    assert grants_contains(watch.functions, "watch_page")
+    assert grants_contains(watch.functions, "unwatch_page")
+
+    let view_watch = oauth_grant("View your watchlist") ?? OAuthGrant.new()
+    assert grants_contains(view_watch.functions, "watchlist")
+
+    let upload = oauth_grant("Upload new files") ?? OAuthGrant.new()
+    assert grants_contains(upload.functions, "upload_from_url")
+    assert grants_contains(upload.functions, "upload_file")
+
+    let replace = oauth_grant("Upload, replace, and move files") ?? OAuthGrant.new()
+    assert grants_contains(replace.functions, "overwrite_file")
+    assert grants_contains(replace.functions, "rotate_file")
+
+    let patrol = oauth_grant("Patrol changes to pages") ?? OAuthGrant.new()
+    assert grants_contains(patrol.functions, "patrol_page")
+
+    let rollback = oauth_grant("Rollback changes to pages") ?? OAuthGrant.new()
+    assert grants_contains(rollback.functions, "rollback_token")
+
+    let block = oauth_grant("Block and unblock users") ?? OAuthGrant.new()
+    assert grants_contains(block.functions, "block_user")
+    assert grants_contains(block.functions, "unblock_user")
+
+    let protect = oauth_grant("Protect and unprotect pages") ?? OAuthGrant.new()
+    assert grants_contains(protect.functions, "protect_page")
+    assert grants_contains(protect.functions, "unprotect_page")
+
+    let del = oauth_grant("Delete pages, revisions, and log entries") ?? OAuthGrant.new()
+    assert grants_contains(del.functions, "delete_page")
+    assert grants_contains(del.functions, "undelete_page")
+
+    let import_grant = oauth_grant("Import revisions") ?? OAuthGrant.new()
+    assert grants_contains(import_grant.functions, "import_token")
+
+    let no_helper = oauth_grant("Access checkuser data") ?? OAuthGrant.new()
+    assert no_helper.functions.len() == 0
+}

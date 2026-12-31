@@ -163,3 +163,118 @@ test "reliability: maxlag_ok negative lag is ok" {
     assert maxlag_ok(-1, -1)
     assert !maxlag_ok(0, -1)
 }
+
+// ----- retry_delay_with_after -----
+
+test "reliability: retry_delay_with_after without Retry-After uses backoff" {
+    assert retry_delay_with_after(1, 500, 30000, .None) == 500
+    assert retry_delay_with_after(2, 500, 30000, .None) == 1000
+    assert retry_delay_with_after(3, 500, 30000, .None) == 2000
+}
+
+test "reliability: retry_delay_with_after raises the floor to Retry-After" {
+    assert retry_delay_with_after(1, 500, 30000, .Some("5")) == 5000
+    assert retry_delay_with_after(2, 500, 30000, .Some("5")) == 5000
+    assert retry_delay_with_after(1, 1000, 30000, .Some("1")) == 1000
+    assert retry_delay_with_after(2, 1000, 30000, .Some("1")) == 2000
+}
+
+test "reliability: retry_delay_with_after keeps the larger backoff" {
+    assert retry_delay_with_after(3, 1000, 30000, .Some("1")) == 4000
+    assert retry_delay_with_after(4, 1000, 30000, .Some("5")) == 8000
+}
+
+test "reliability: retry_delay_with_after zero Retry-After does not lower backoff" {
+    assert retry_delay_with_after(1, 500, 30000, .Some("0")) == 500
+    assert retry_delay_with_after(4, 1000, 30000, .Some("0")) == 8000
+}
+
+test "reliability: retry_delay_with_after caps Retry-After at max_ms" {
+    assert retry_delay_with_after(1, 500, 30000, .Some("60")) == 30000
+    assert retry_delay_with_after(1, 500, 30000, .Some("100")) == 30000
+    assert retry_delay_with_after(1, 1000, 500, .Some("2")) == 500
+}
+
+test "reliability: retry_delay_with_after saturates huge Retry-After" {
+    assert retry_delay_with_after(1, 0, std.u64.MAX, .Some("100000000000000000")) == std.u64.MAX
+    assert retry_delay_with_after(1, 500, 30000, .Some("99999999999999999999999999")) == 500
+}
+
+test "reliability: retry_delay_with_after ignores unparsable Retry-After" {
+    assert retry_delay_with_after(1, 500, 30000, .Some("Wed, 21 Oct 2015 07:28:00 GMT")) == 500
+    assert retry_delay_with_after(2, 500, 30000, .Some("")) == 1000
+    assert retry_delay_with_after(2, 500, 30000, .Some("-3")) == 1000
+    assert retry_delay_with_after(2, 500, 30000, .Some("abc")) == 1000
+}
+
+test "reliability: retry_delay_with_after zero max is zero" {
+    assert retry_delay_with_after(1, 500, 0, .None) == 0
+    assert retry_delay_with_after(1, 500, 0, .Some("10")) == 0
+}
+
+// ----- should_retry_api_code -----
+
+test "reliability: should_retry_api_code accepts maxlag and ratelimited" {
+    assert should_retry_api_code("maxlag")
+    assert should_retry_api_code("ratelimited")
+}
+
+test "reliability: should_retry_api_code rejects other codes" {
+    assert !should_retry_api_code("readonly")
+    assert !should_retry_api_code("notloggedin")
+    assert !should_retry_api_code("blocked")
+    assert !should_retry_api_code("maxlag2")
+    assert !should_retry_api_code("Maxlag")
+    assert !should_retry_api_code("")
+}
+
+// ----- maxlag_params -----
+
+/// Formats pairs as `k=v` joined by commas for compact assertions.
+priv fn rel_join_params(params: Vec<(str, str)>) -> str {
+    let out: str = ""
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= params.len() { break }
+        let (k, v) = params[i]
+        if i > 0 { out.push(",") }
+        out.push("${k}=${v}")
+        continue(i + 1)
+    }
+    out
+}
+
+test "reliability: maxlag_params with zero leaves params unchanged" {
+    let params: Vec<(str, str)> = [("titles", "Blood"), ("prop", "info")]
+    let out = maxlag_params(params, 0)
+    assert out.len() == 2
+    assert rel_join_params(out) == "titles=Blood,prop=info"
+}
+
+test "reliability: maxlag_params appends maxlag when positive" {
+    let params: Vec<(str, str)> = [("titles", "Blood")]
+    let out = maxlag_params(params, 5)
+    assert out.len() == 2
+    assert rel_join_params(out) == "titles=Blood,maxlag=5"
+}
+
+test "reliability: maxlag_params on empty params adds only maxlag" {
+    let params: Vec<(str, str)> = Vec.new<(str, str)>()
+    let out = maxlag_params(params, 12)
+    assert out.len() == 1
+    assert rel_join_params(out) == "maxlag=12"
+}
+
+test "reliability: maxlag_params does not duplicate an existing maxlag" {
+    let params: Vec<(str, str)> = [("titles", "Blood"), ("maxlag", "10")]
+    let out = maxlag_params(params, 5)
+    assert out.len() == 2
+    assert rel_join_params(out) == "titles=Blood,maxlag=10"
+}
+
+test "reliability: maxlag_params keeps existing maxlag when disabled" {
+    let params: Vec<(str, str)> = [("maxlag", "10")]
+    let out = maxlag_params(params, 0)
+    assert out.len() == 1
+    assert rel_join_params(out) == "maxlag=10"
+}

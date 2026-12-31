@@ -62,3 +62,59 @@ pub fn retry_after_seconds(value: str) -> Option<u64> {
 pub fn maxlag_ok(lag_seconds: i64, maxlag_seconds: i64) -> bool {
     lag_seconds <= maxlag_seconds
 }
+
+/// Returns true for MediaWiki API error codes worth retrying: `"maxlag"` and
+/// `"ratelimited"`. Other codes (including `"readonly"`, which needs a wait longer
+/// than a short backoff, and auth errors) are not retried at this layer.
+pub fn should_retry_api_code(code: str) -> bool {
+    code == "maxlag" || code == "ratelimited"
+}
+
+/// Returns the delay in milliseconds before retry number `attempt` (1-based),
+/// combining exponential backoff with an optional `Retry-After` header value.
+///
+/// The backoff is `retry_delay_ms(attempt, base_ms, max_ms)`. When `retry_after`
+/// is `Some` and parses via [[retry_after_seconds]], its value in milliseconds
+/// (`seconds * 1000`, saturating) raises the floor: the result is
+/// `max(backoff, min(retry_after_ms, max_ms))`. The result is therefore never
+/// above `max_ms`, and an absent or unparsable `Retry-After` (for example an
+/// HTTP-date) leaves the backoff unchanged. This matches the http client's
+/// convention that a server hint can lengthen a wait up to the configured cap.
+pub fn retry_delay_with_after(
+    attempt: u64,
+    base_ms: u64,
+    max_ms: u64,
+    retry_after: Option<str>,
+) -> u64 {
+    let backoff: u64 = retry_delay_ms(attempt, base_ms, max_ms)
+    match retry_after {
+        .Some(value) => match retry_after_seconds(value) {
+            .Some(secs) => {
+                let after_ms: u64 = if secs > max_ms / 1000 { max_ms } else { secs * 1000 }
+                if after_ms > backoff { after_ms } else { backoff }
+            },
+            .None => backoff,
+        },
+        .None => backoff,
+    }
+}
+
+/// Returns `params` with `("maxlag", "${maxlag_seconds}")` appended when
+/// `maxlag_seconds > 0` and no `"maxlag"` parameter is already present.
+///
+/// A zero `maxlag_seconds` disables maxlag and returns `params` unchanged. An
+/// existing `"maxlag"` key (with any value) is never duplicated or overwritten.
+pub fn maxlag_params(params: Vec<(str, str)>, maxlag_seconds: u64) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = Vec.new<(str, str)>()
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= params.len() { break }
+        let (k, v) = params[i]
+        out.push((k.clone(), v.clone()))
+        continue(i + 1)
+    }
+    if maxlag_seconds > 0 && param_value(out, "maxlag").is_none() {
+        out.push(("maxlag", "${maxlag_seconds}"))
+    }
+    out
+}

@@ -10,7 +10,7 @@ priv struct OAuthPair {
 }
 
 /// OAuth 1.0a consumer and access-token credentials.
-@derive(std.Eq)
+@derive(std.Json, std.Eq)
 pub struct OAuth1Credentials {
     pub consumer_key: str,
     pub consumer_secret: str,
@@ -110,4 +110,52 @@ pub fn oauth1_header(
     let enc_timestamp: str = oauth_enc(timestamp)
     let enc_token: str = oauth_enc(credentials.access_token)
     "OAuth oauth_consumer_key=\"${enc_consumer_key}\", oauth_nonce=\"${enc_nonce}\", oauth_signature_method=\"HMAC-SHA1\", oauth_timestamp=\"${enc_timestamp}\", oauth_token=\"${enc_token}\", oauth_version=\"1.0\", oauth_signature=\"${enc_signature}\""
+}
+
+/// The complete parameter set a MediaWiki API request signs for OAuth 1.0a:
+/// `action`, `format=json`, `formatversion=2`, followed by every request parameter.
+///
+/// For a GET these are the query parameters of [[api_url]]; for a POST the first
+/// three are the query parameters of `api_url(api_base, action, [])` and the rest
+/// are the form fields. Repeated keys are kept as given so the signed set always
+/// matches what is sent.
+pub fn oauth1_signing_params(action: str, params: Vec<(str, str)>) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = Vec.new<(str, str)>()
+    out.push(("action", action.clone()))
+    out.push(("format", "json"))
+    out.push(("formatversion", "2"))
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= params.len() { break }
+        let (k, v) = params[i]
+        out.push((k.clone(), v.clone()))
+        continue(i + 1)
+    }
+    out
+}
+
+/// Builds the OAuth 1.0a `Authorization` header for a MediaWiki API request.
+///
+/// Convenience over [[oauth1_header]] that signs the MediaWiki parameter set:
+/// `api_base` is the endpoint URL without a query string, and `params` are the
+/// request's query (GET) or form (POST) parameters without the fixed
+/// `action`/`format`/`formatversion` triple, which is added by
+/// [[oauth1_signing_params]]. `method` is the HTTP method (`"GET"` or `"POST"`).
+pub fn oauth1_signed_header(
+    method: str,
+    api_base: str,
+    action: str,
+    params: Vec<(str, str)>,
+    credentials: OAuth1Credentials,
+    nonce: str,
+    timestamp: str,
+) -> str {
+    oauth1_header(
+        method,
+        api_base,
+        oauth1_signing_params(action, params),
+        credentials,
+        nonce,
+        timestamp,
+    )
 }

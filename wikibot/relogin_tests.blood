@@ -1,0 +1,55 @@
+namespace wikibot.blood
+
+// Pure tests for relogin.blood: which MediaWiki API error codes and response
+// bodies mean the session must log in again. The forwarding Wiki.AutoRelogin
+// layer itself is compile-checked; runtime tests that provide a parameterized
+// layer are host-effectful and are not part of the VM-pure test lane.
+
+test "relogin: needs_relogin_code accepts the three auth failure codes" {
+    assert needs_relogin_code("notloggedin")
+    assert needs_relogin_code("assertuserfailed")
+    assert needs_relogin_code("assertbotfailed")
+}
+
+test "relogin: needs_relogin_code rejects other codes" {
+    assert !needs_relogin_code("blocked")
+    assert !needs_relogin_code("autoblocked")
+    assert !needs_relogin_code("readonly")
+    assert !needs_relogin_code("badtoken")
+    assert !needs_relogin_code("notloggedin2")
+    assert !needs_relogin_code("NotLoggedIn")
+    assert !needs_relogin_code("")
+}
+
+test "relogin: relogin_auth_failure detects notloggedin error object" {
+    assert relogin_auth_failure(r#"{"error":{"code":"notloggedin","info":"Anonymous"}}"#)
+}
+
+test "relogin: relogin_auth_failure detects assertuserfailed error object" {
+    assert relogin_auth_failure(r#"{"error":{"code":"assertuserfailed","info":"Not logged in"}}"#)
+}
+
+test "relogin: relogin_auth_failure detects assertbotfailed error object" {
+    assert relogin_auth_failure(r#"{"error":{"code":"assertbotfailed","info":"Not logged in as a bot"}}"#)
+}
+
+test "relogin: relogin_auth_failure detects errors array form" {
+    assert relogin_auth_failure(r#"{"errors":[{"code":"assertuserfailed","info":"x"}],"error":{"code":"assertuserfailed","info":"x"}}"#)
+}
+
+test "relogin: relogin_auth_failure ignores blocked and other API errors" {
+    assert !relogin_auth_failure(r#"{"error":{"code":"blocked","info":"You have been blocked"}}"#)
+    assert !relogin_auth_failure(r#"{"error":{"code":"badtoken","info":"Invalid CSRF token"}}"#)
+    assert !relogin_auth_failure(r#"{"error":{"code":"readonly","info":"The wiki is read-only"}}"#)
+}
+
+test "relogin: relogin_auth_failure ignores successful and unrelated bodies" {
+    assert !relogin_auth_failure(r#"{"query":{"pages":[{"pageid":1}]}}"#)
+    assert !relogin_auth_failure("{}")
+    assert !relogin_auth_failure("")
+}
+
+test "relogin: relogin_auth_failure ignores malformed JSON" {
+    assert !relogin_auth_failure("not json")
+    assert !relogin_auth_failure(r#"{"error":{"code":"#)
+}

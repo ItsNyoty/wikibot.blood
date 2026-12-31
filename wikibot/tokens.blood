@@ -59,6 +59,12 @@ pub fn rollback_token() -> EditToken needs { Wiki } fails { WikiError, std.json.
     token("rollback") ?
 }
 
+/// Fetches an AuthManager info token (`type=authmanagerinfo`).
+/// Used by AuthManager flows that need to query authentication requests.
+pub fn authmanagerinfo_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+    token("authmanagerinfo") ?
+}
+
 /// Returns the csrf token MediaWiki uses for delete.
 /// MediaWiki has no `delete` token type: `action=delete` uses the csrf token.
 pub fn delete_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {

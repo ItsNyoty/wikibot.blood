@@ -1,0 +1,45 @@
+namespace wikibot.blood
+
+// Pure logging helpers driven by `WikiConfig.log_level`.
+// Levels in order: silent (0) < error (1) < info (2) < debug (3).
+// `Wiki.LiveConfig` writes the lines returned here to stderr when enabled.
+
+/// Rank of a log level name: `silent` 0, `error` 1, `info` 2, `debug` 3.
+/// Any other string (including the empty string) ranks 0, like `silent`.
+pub fn log_level_rank(level: str) -> u64 {
+    match level {
+        "error" => 1,
+        "info" => 2,
+        "debug" => 3,
+        _ => 0,
+    }
+}
+
+/// Returns true when a message at `level` should be logged under `config`.
+///
+/// A level is enabled when it is one of `error`, `info`, or `debug` and its rank
+/// is at most `log_level_rank(config.log_level)`: `error` logs errors only,
+/// `info` logs errors and info, `debug` logs all three, and `silent` (or an
+/// unknown configured level) logs nothing. An unknown message level is never
+/// enabled, even under `debug`.
+pub fn log_enabled(config: WikiConfig, level: str) -> bool {
+    let want = log_level_rank(level)
+    if want == 0 { return false }
+    want <= log_level_rank(config.log_level)
+}
+
+/// Formats `message` as `"[level] message"` when logging at `level` is enabled
+/// under `config`, and returns `None` otherwise.
+pub fn log_line(config: WikiConfig, level: str, message: str) -> Option<str> {
+    if log_enabled(config, level) {
+        .Some("[$level] $message")
+    } else {
+        .None
+    }
+}
+
+/// Convenience for request log lines at level `info`:
+/// `"[info] METHOD action"` when info logging is enabled, otherwise `None`.
+pub fn log_request(config: WikiConfig, method: str, action: str) -> Option<str> {
+    log_line(config, "info", "$method $action")
+}
