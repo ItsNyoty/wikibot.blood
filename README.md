@@ -33,6 +33,12 @@ Pywikibot is powerful but has a steep learning curve: you juggle `Site`, `Page`,
 | Look up many titles at once | `wikibot.blood.page_info_many(titles)` |
 | Log in as a user | `wikibot.blood.login(.User { username, password })` |
 | Log in as a bot | `wikibot.blood.login(.Bot { username: "User@botname", bot_password })` |
+| Log in with a 2FA code | `wikibot.blood.login_2fa(.User { username, password }, "123456")` |
+| Check who is logged in / whether blocked | `wikibot.blood.user_info()`, `wikibot.blood.is_logged_in()`, `wikibot.blood.require_login()` |
+| Keep login cookies across requests | `wikibot.blood.new_cookie_jar()` + `provide { http.Client.Cookies(jar), wikibot.blood.Wiki.Live }` |
+| Use an OAuth 2.0 bearer token | set `WIKI_ACCESS_TOKEN` (or `wikibot.blood.oauth2_header(token)`) |
+| Build an OAuth 1.0a `Authorization` header | `wikibot.blood.oauth1_header(method, url, params, credentials, nonce, timestamp)` |
+| Fetch patrol / watch / delete / move / import tokens | `wikibot.blood.token(kind)` or `wikibot.blood.patrol_token()`, `watch_token()`, `delete_token()`, `move_token()`, `import_token()` |
 | Inspect a site | `wikibot.blood.site_info()` |
 | Test without a wiki | `provide { wikibot.blood.Wiki.Fake }` + a canned response |
 
@@ -64,7 +70,7 @@ Package {
     deps: [
         Dep {
             name: "wikibot.blood"
-            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.3.0", path: "wikibot" }
+            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.4.0", path: "wikibot" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
@@ -92,7 +98,7 @@ blood run
 WIKI_API_BASE="https://commons.wikimedia.org/w/api.php" blood run
 ```
 
-`Wiki.Live` sends `User-Agent: wikibot.blood/0.3.0 (https://github.com/ItsNyoty/wikibot.blood)`. Wikimedia's User-Agent policy asks for a name, a version and a contact, so before editing on a real wiki set `WIKI_USER_AGENT` to identify your own bot:
+`Wiki.Live` sends `User-Agent: wikibot.blood/0.4.0 (https://github.com/ItsNyoty/wikibot.blood)`. Wikimedia's User-Agent policy asks for a name, a version and a contact, so before editing on a real wiki set `WIKI_USER_AGENT` to identify your own bot:
 
 ```sh
 WIKI_USER_AGENT="mybot/1.0 (https://example.org/mybot; me@example.org)" blood run
@@ -141,7 +147,114 @@ Both forms use the same `action=login` endpoint; only the credentials differ.
 | `Failed { reason, message }` | Authentication failed (e.g. `wrongpassword`, `badtoken`, `throttled`) |
 | `NeedsInteraction { message, url }` | The wiki needs manual action first (2FA, CAPTCHA) |
 
-> **Sessions and cookies:** successful login returns session cookies that subsequent requests must send. Make sure a cookie store (e.g. `http.Client.Cookies`) is wired into the HTTP client you provide; otherwise later calls are treated as anonymous.
+> **Sessions and cookies:** successful login returns session cookies that subsequent requests must send. Make sure a cookie store (e.g. `http.Client.Cookies`) is wired into the HTTP client you provide; otherwise later calls are treated as anonymous. See [Session cookie jar](#session-cookie-jar).
+
+### Two-factor login
+
+If the account has two-factor authentication enabled, `login` returns `.NeedsInteraction` after the password step. Finish the login with `login_2fa`, which runs the same two-step flow and adds `OATHToken=<code>` to the login POST:
+
+```rust
+let result = wikibot.blood.login_2fa(.User { username: "MyName", password: "my-password" }, "123456") ?
+match result {
+    .LoggedIn { username } => std.sys.Stdio.eprintln("logged in as $username")?,
+    .Failed { reason, message } => std.sys.Stdio.eprintln("login failed: $reason — $message")?,
+    .NeedsInteraction { message, url } => std.sys.Stdio.eprintln("needs interaction: $message")?,
+}
+```
+
+`login_2fa(method, code)` takes the same `.User` / `.Bot` `LoginMethod` as `login` and maps the API result to `LoginResult` the same way (`PASS` / `FAIL` / `UI`).
+
+### User info and blocked accounts
+
+`user_info()` asks for `meta=userinfo&uiprop=blockinfo|groups` and returns a `UserInfo`:
+
+```rust
+let me = wikibot.blood.user_info() ?
+// me.id, me.name, me.anon, me.groups, me.blocked
+if wikibot.blood.is_logged_in() {
+    std.sys.Stdio.eprintln("logged in as ${me.name}")?,
+}
+let user = wikibot.blood.require_login() ?   // fails wikibot.blood.WikiError.NotLoggedIn if anon or id == 0
+if user.blocked {
+    std.sys.Stdio.eprintln("account is blocked")?,
+}
+```
+
+- `wikibot.blood.is_logged_in()` is true when `id > 0` and `!anon`.
+- `wikibot.blood.require_login()` returns the `UserInfo`, or fails with `wikibot.blood.WikiError.NotLoggedIn` for an anonymous caller (`anon` or `id == 0`).
+- `UserInfo.blocked` is true when the `userinfo` response has a non-zero `blockid` or a `blockedby` value.
+- Anonymous callers get `id == 0`, `anon == true` and their IP as `name`.
+
+### Session cookie jar
+
+`wikibot.blood.new_cookie_jar()` creates a shared, mutex-protected `http.CookieJar` for `http.Client.Cookies`, so cookies set by `login` persist across later requests. It is linear: create it once, provide it alongside `wikibot.blood.Wiki.Live`, and release it afterwards:
+
+```rust
+let jar = wikibot.blood.new_cookie_jar() ?
+provide { http.Client.Cookies(jar), wikibot.blood.Wiki.Live } {
+    let result = wikibot.blood.login(.Bot { username: "MyName@mybot", bot_password: "secret" }) ?
+    // later calls in the same session send the login cookies
+}
+std.sync.Shared.release_mutex(move jar)
+```
+
+`new_cookie_jar()` declares `needs { std.sys.Random } fails { std.sys.IoError }`. After the `provide` block ends, release the mutex with `std.sync.Shared.release_mutex(move jar)`.
+
+### Token types
+
+MediaWiki exposes many token kinds through `action=query&meta=tokens&type=<kind>`. `wikibot.blood.token(kind)` fetches any kind generically and looks up the `<kind>token` key in the response; convenience wrappers cover the common ones:
+
+```rust
+let csrf = wikibot.blood.token("csrf") ?        // generic: type=csrf -> csrftoken
+let patrol = wikibot.blood.patrol_token() ?     // type=patrol
+let watch = wikibot.blood.watch_token() ?       // type=watch
+let del = wikibot.blood.delete_token() ?        // type=delete
+let mv = wikibot.blood.move_token() ?           // type=move
+let imp = wikibot.blood.import_token() ?        // type=import
+// each returns wikibot.blood.EditToken { token }
+```
+
+If the response has no token for `kind` or the token is empty (how MediaWiki answers an unknown type), `token` (and therefore every wrapper) fails with `wikibot.blood.WikiError.InvalidToken`.
+
+### OAuth 2.0 bearer
+
+`Wiki.Live` reads the `WIKI_ACCESS_TOKEN` environment variable. When set, it adds `Authorization: Bearer <token>` to every GET and POST request (including `login` and `edit` POSTs):
+
+```sh
+WIKI_ACCESS_TOKEN="your-oauth2-bearer-token" blood run
+```
+
+For building the header yourself, the pure helper `wikibot.blood.oauth2_header(token)` returns `"Bearer <token>"`.
+
+### OAuth 1.0a header builder
+
+`wikibot.blood.oauth1_header` builds an RFC 5849 `Authorization: OAuth ...` header using HMAC-SHA1. It is a pure function (no `Wiki`, no network) and is **not** auto-wired into `Wiki.Live`; pass the returned header to your own HTTP client request if you use OAuth 1.0a.
+
+```rust
+let creds = wikibot.blood.OAuth1Credentials {
+    consumer_key: "consumer-key",
+    consumer_secret: "consumer-secret",
+    access_token: "access-token",
+    access_token_secret: "access-token-secret",
+}
+let params: Vec<(str, str)> = [("action", "query"), ("titles", "Blood"), ("format", "json")]
+let header = wikibot.blood.oauth1_header(
+    "GET",
+    "https://en.wikipedia.org/w/api.php",
+    params,
+    creds,
+    "abc123",        // nonce
+    "1700000000",    // timestamp (Unix seconds)
+)
+// header = OAuth oauth_consumer_key="consumer-key", oauth_nonce="abc123",
+//          oauth_signature_method="HMAC-SHA1", oauth_timestamp="1700000000",
+//          oauth_token="access-token", oauth_version="1.0", oauth_signature="..."
+```
+
+- `url` is the base URL **without** a query string (the signature base URL percent-encodes the whole URL).
+- `params` are the request query/form parameters, **excluding** any `oauth_*` parameters; the builder adds the six standard OAuth parameters itself and sorts everything per RFC 5849.
+- `nonce` and `timestamp` are strings you supply, which keeps the function deterministic for tests.
+- `OAuth1Credentials` is a plain struct with `consumer_key`, `consumer_secret`, `access_token`, `access_token_secret`.
 
 ## Editing a page
 
@@ -346,6 +459,8 @@ match wikibot.blood.page_content("No such page xyzzy") {
         wikibot.blood.WikiError.PageNotFound { title } => std.sys.Stdio.eprintln("missing: $title")?,
         wikibot.blood.WikiError.ApiError { code, info } => std.sys.Stdio.eprintln("api $code: $info")?,
         wikibot.blood.WikiError.EditConflict => std.sys.Stdio.eprintln("the page changed; re-read it and try again")?,
+        wikibot.blood.WikiError.NotLoggedIn => std.sys.Stdio.eprintln("log in first")?,
+        wikibot.blood.WikiError.UserBlocked { info } => std.sys.Stdio.eprintln("blocked: $info")?,
         e => std.sys.Stdio.eprintln("error: $e")?,
     },
 }
@@ -353,8 +468,12 @@ match wikibot.blood.page_content("No such page xyzzy") {
 
 How API errors are handled:
 
-- **MediaWiki `{"error":{"code","info"}}` responses** are decoded and returned as `WikiError.ApiError { code, info }`. Every action goes through this decoding (`decode_body`), so you rarely see raw JSON errors.
-- **Edit conflicts** (`editconflict`, e.g. when `baserevid` is stale) become `WikiError.EditConflict`.
+- **MediaWiki `{"error":{"code","info"}}` responses** are mapped by `wikibot.blood.api_error_to_wiki_error` (used by `wikibot.blood.decode_body` and every action) before decoding:
+  - `notloggedin`, `assertuserfailed`, `assertbotfailed` → `WikiError.NotLoggedIn`;
+  - `blocked` → `WikiError.UserBlocked { info }`;
+  - `editconflict` → `WikiError.EditConflict`;
+  - any other code → `WikiError.ApiError { code, info }`.
+- **Edit conflicts** (`editconflict`, e.g. when `baserevid` is stale) become `WikiError.EditConflict`. `edit_impl` (behind `edit_page`, `edit_page_with`, `create_page`, `create_page_with`) uses the same `api_error_to_wiki_error` mapping, so an auth or block failure on edit surfaces as `NotLoggedIn` / `UserBlocked`.
 - **`badtoken`** (a stale or rejected CSRF token) is retried **once** automatically with a fresh token before failing.
 - **Missing or invalid pages**: `page_content` and `page_revisions` fail with `WikiError.PageNotFound` for a page with `missing: true` and `WikiError.InvalidTitle { title }` for `invalid: true`; `page_info` instead returns `exists: false` for either.
 
@@ -389,9 +508,9 @@ layer Wiki.MyFake: wikibot.blood.Wiki {
 }
 ```
 
-Then `provide { wikibot.blood.Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes — `Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`.
+Then `provide { wikibot.blood.Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes — `Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`. The v0.4 tests add `Wiki.TokensFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), and the pure OAuth tests in `oauth_tests.blood`.
 
-At v0.3 the suite picks 81 tests under `blood test --engine vm`: 79 pass, and the 2 failures are the pre-existing VM deep-JSON `page_content` limitation (use the native engine or a fake for those).
+At v0.4 the suite picks 107 tests under `blood test --engine vm`: 105 pass, and the 2 failures are the pre-existing VM deep-JSON `page_content` limitation (use the native engine or a fake for those).
 
 ## Models
 
@@ -405,7 +524,9 @@ At v0.3 the suite picks 81 tests under `blood test --engine vm`: 79 pass, and th
 | `wikibot.blood.EditOutcome` | `pageid`, `title`, `oldrevid`, `newrevid`, `result` (`"Success"` or `"NoChange"`; MediaWiki `nochange: true` maps to `"NoChange"` with `newrevid == 0`) |
 | `wikibot.blood.User` | `name`, `id`, `groups` |
 | `wikibot.blood.SiteInfo` | `sitename`, `server`, `wikiid`, `generator` |
-| `wikibot.blood.EditToken` | `token` (the edit/csrf token) |
+| `wikibot.blood.EditToken` | `token` (any token returned by `token(kind)` / `edit_token()` / `login_token()`, etc.) |
+| `wikibot.blood.UserInfo` | `id`, `name`, `anon`, `groups`, `blocked` (from `meta=userinfo`; `blocked` is true when `blockid > 0` or `blockedby` is present) |
+| `wikibot.blood.OAuth1Credentials` | `consumer_key`, `consumer_secret`, `access_token`, `access_token_secret` (plain struct, no `.new()`) |
 | `wikibot.blood.SearchResult` | `title`, `ns`, `pageid`, `size`, `wordcount`, `timestamp`, `snippet` |
 | `wikibot.blood.SearchSuggestion` | `title`, `ns`, `pageid` |
 | `wikibot.blood.PageProp` | `name`, `value` |
@@ -417,7 +538,7 @@ At v0.3 the suite picks 81 tests under `blood test --engine vm`: 79 pass, and th
 | `wikibot.blood.LogEvent` | `logid`, `ns`, `title`, `pageid`, `logtype`, `logaction`, `user`, `timestamp`, `comment` |
 | `wikibot.blood.Contribution` | `revid`, `parentid`, `user`, `timestamp`, `comment`, `ns`, `title`, `pageid`, `size` |
 
-The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. So you can decode API responses yourself with `std.json.decode`.
+The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. `UserInfo` (v0.4) also derives `std.Json` and `std.Eq` and has `wikibot.blood.UserInfo.new()`; `OAuth1Credentials` derives `std.Eq` and is built as a struct literal. So you can decode API responses yourself with `std.json.decode`.
 
 ## Errors
 
@@ -427,10 +548,11 @@ The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome
 | `ApiError { code, info }` | MediaWiki returned an API error |
 | `HttpError { status, body }` | The HTTP request itself failed |
 | `JsonError { message }` | The response was not valid JSON |
-| `NotLoggedIn` | The action needs a logged-in account |
+| `NotLoggedIn` | The action needs a logged-in account; also mapped from `notloggedin`, `assertuserfailed`, `assertbotfailed`, and returned by `wikibot.blood.require_login()` for an anonymous caller |
+| `UserBlocked { info }` | The account is blocked from editing (MediaWiki `blocked` error code; `info` is the error info text) |
 | `EditConflict` | The page changed between read and edit |
 | `PageNotFound { title }` | The page does not exist |
-| `InvalidToken` | The edit token is missing or invalid |
+| `InvalidToken` | A token is missing or invalid (edit token, or `wikibot.blood.token(kind)` found no non-empty `<kind>token`) |
 
 ## Documentation
 

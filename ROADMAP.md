@@ -9,7 +9,7 @@ Repo: https://github.com/ItsNyoty/wikibot.blood · Wiki: https://github.com/ItsN
 - Small, composable helpers over the `Wiki` service (GET + form POST).
 - Track Blood pre-alpha (0.0.28) — no back-compat guarantees before 1.0.
 
-**Current version:** 0.3.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
+**Current version:** 0.4.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
 
 ---
 
@@ -45,7 +45,7 @@ Goal: make read/edit reliable and useful on real wikis.
 
 ---
 
-## v0.3.0 — Queries & listings (shipped, current)
+## v0.3.0 — Queries & listings (shipped)
 
 Goal: let users find and enumerate content.
 
@@ -64,16 +64,21 @@ Goal: let users find and enumerate content.
 
 ---
 
-## v0.4 — Auth & session (planned)
+## v0.4.0 — Auth & session (shipped, current)
 
 Goal: real authenticated bots.
 
-- ⬜ **Cookie jar session** — wire `http.Client.Cookies` (or equivalent) so login persists
-- ⬜ **OAuth 1.0a / OAuth 2.0**
-- ⬜ More tokens: patrol, watch, delete, move, import, authmanagerinfo
-- ⬜ Re-login / retry on auth failure; blocked-user detection
-- ⬜ 2FA completion flow (use `LoginResult.NeedsInteraction`)
-- ⬜ Cross-wiki / CentralAuth notes
+- ✅ **Cookie jar session** — `new_cookie_jar()` creates a shared mutex `http.CookieJar`; wire it with `provide { http.Client.Cookies(jar), wikibot.blood.Wiki.Live }` so login persists, and release afterwards with `std.sync.Shared.release_mutex(move jar)`. Linear: `needs { std.sys.Random } fails { std.sys.IoError }`.
+- ✅ **OAuth 2.0 bearer** — `Wiki.Live` reads `WIKI_ACCESS_TOKEN`; when set it adds `Authorization: Bearer <token>` to GET and POST requests. Pure helper `oauth2_header(token) -> "Bearer <token>"`.
+- ✅ **OAuth 1.0a header builder** — `oauth1_header(method, url, params, credentials, nonce, timestamp)` builds an RFC 5849 HMAC-SHA1 `Authorization` header (base URL without query, `params` excluding `oauth_*`) from `OAuth1Credentials`. Pure and tested with fixed vectors; **not auto-wired into `Wiki.Live`** yet.
+- ✅ **More tokens** — generic `token(kind) -> EditToken` (`meta=tokens&type=<kind>`, looks up `<kind>token`, missing/empty → `WikiError.InvalidToken`) plus wrappers `patrol_token()`, `watch_token()`, `delete_token()`, `move_token()`, `import_token()`.
+- ✅ **Blocked-user detection + auth error mapping** — `UserInfo` + `UserInfo.new()`, `user_info()` (`meta=userinfo&uiprop=blockinfo|groups`), `is_logged_in()` (`id > 0 && !anon`), `require_login()` (fails `WikiError.NotLoggedIn` when anon or id 0). New `WikiError.UserBlocked { info }`; `api_error_to_wiki_error` / `decode_body` / `edit_impl` map `notloggedin` / `assertuserfailed` / `assertbotfailed` → `NotLoggedIn`, `blocked` → `UserBlocked { info }`, `editconflict` → `EditConflict`, other codes → `ApiError`.
+- ✅ **2FA completion** — `login_2fa(method, code)` runs the same two-step login flow and adds `OATHToken=<code>` to the login POST, with the same `PASS` / `FAIL` / `UI` → `LoginResult` mapping as `login`.
+- ⬜ `authmanagerinfo` token type (still planned)
+- ⬜ Automatic re-login / retry on auth failure (still planned)
+- ⬜ Cross-wiki / CentralAuth notes (still planned)
+- ⬜ Auto-wire OAuth 1.0a signing into `Wiki.Live` (builder is available, wiring is still planned)
+- ✅ README, ROADMAP and skill updated; tests 107 picked / 105 pass under `blood test --engine vm` (2 pre-existing VM deep-JSON `page_content` failures). New test files: `tokens_tests.blood` (`Wiki.TokensFake`), `auth_tests.blood` (`Wiki.AuthUserFake`, `Wiki.AuthAnonFake`, `Wiki.AuthBlockedFake`, `Wiki.AuthLoginFake`), `oauth_tests.blood` (pure); existing test files updated for `UserBlocked`.
 
 ### OAuth grants (scopes) — OAuth 1.0a and OAuth 2.0
 
