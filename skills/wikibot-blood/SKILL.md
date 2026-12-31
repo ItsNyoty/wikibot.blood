@@ -66,7 +66,37 @@ pub fn main() -> u8 {
 | Read a page's wikitext | `page_content("Title")` → `PageContent { pageid, title, revid, text }` |
 | Edit an existing page | `edit_page("Title", "new text", "fix typo")` |
 | Create a new page | `create_page("Title", "text", "new page")` (fails if the title exists) |
+| Log in as a user | `login(.User { username, password })` |
+| Log in as a bot | `login(.Bot { username: "User@botname", bot_password })` |
+| Refresh the login token | `login_token()` |
 | Inspect a site | `site_info()` → `SiteInfo` |
+
+## Logging in
+
+`login` runs the two-step MediaWiki flow: fetch a `logintoken` (`query&meta=tokens&type=login`), then POST `action=login` with form-encoded credentials. It returns a `LoginResult`:
+
+```rust
+let result = login(.User { username: "MyName", password: "my-password" }) ?
+match result {
+    .LoggedIn { username } => std.sys.Stdio.eprintln("logged in as $username")?,
+    .Failed { reason, message } => std.sys.Stdio.eprintln("failed: $reason — $message")?,
+    .NeedsInteraction { message, url } => std.sys.Stdio.eprintln("needs interaction: $message")?,
+}
+```
+
+For a bot, use BotPasswords (`Special:BotPasswords`) — the username is `YourUsername@botpasswordname` and the password is the generated secret:
+
+```rust
+let result = login(.Bot { username: "MyName@mybot", bot_password: "the-generated-secret" }) ?
+```
+
+| `LoginResult` | Meaning |
+|---|---|
+| `LoggedIn { username }` | Authentication succeeded |
+| `Failed { reason, message }` | Rejected (e.g. `wrongpassword`, `badtoken`, `throttled`) |
+| `NeedsInteraction { message, url }` | Manual action required first (2FA, CAPTCHA) |
+
+**Sessions:** successful login sets session cookies. A cookie store (e.g. `http.Client.Cookies`) must be wired into the HTTP client or later requests are anonymous. The login POST is sent through `Wiki.request_post` (form-urlencoded).
 
 Every action declares `needs { Wiki }` and `fails { WikiError, std.json.Bad }`. Handle what matters:
 
@@ -134,7 +164,7 @@ Names from pywikibot that don't exist here:
 |---|---|
 | `site.pages["Title"]` | `page_content("Title")` |
 | `page.text = ".."; page.save(summary)` | `edit_page("Title", "text", "summary")` |
-| `pywikibot.Site().login()` | `edit_page` / `create_page` fetch a fresh `csrftoken` for you |
+| `pywikibot.Site().login()` | `login(.User { username, password })` or `login(.Bot { username, bot_password })` |
 | `Page.save()` | `edit_page` (create: `create_page`) |
 
 ## Common mistakes
@@ -142,4 +172,5 @@ Names from pywikibot that don't exist here:
 - `page_content` decodes deeply nested MediaWiki JSON; in the VM engine this can fail with `std.json.Bad`. Use the native engine (`blood test`) when you have Clang, or test `page_content` against `Wiki.TestFake`.
 - Every wiki action `fails { WikiError, std.json.Bad }` — add both to the `fails` row or handle them.
 - `Wiki.Live` hits `https://en.wikipedia.org/w/api.php` by default; set `WIKI_API_BASE` for another wiki.
-- Bot tokens and login are not handled by this version — `edit_page` / `create_page` fetch a fresh `csrftoken` but assume the session is already authenticated.
+- **Login is not the same as edit authentication:** `login` authenticates the session, but the session cookies only persist if a cookie store (`http.Client.Cookies`) is wired into the HTTP client. `edit_page` / `create_page` still fetch a fresh `csrftoken`.
+- `login` never throws on a wrong password — it returns `.Failed { reason, message }`. Check the `LoginResult` variant; don't assume success.

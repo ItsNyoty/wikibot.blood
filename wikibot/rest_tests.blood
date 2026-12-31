@@ -13,6 +13,13 @@ layer Wiki.TestFake: Wiki {
                 }
             }
             if has_param(params, "meta", "tokens") {
+                let token_type = param_value(params, "type") ?? ""
+                if token_type == "login" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"tokens":{"logintoken":"logintoken456"}}}"#,
+                    }
+                }
                 return ApiResponse {
                     ok: true,
                     body: r#"{"query":{"tokens":{"csrftoken":"edittoken123"}}}"#,
@@ -32,20 +39,36 @@ layer Wiki.TestFake: Wiki {
         }
         fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
     }
-}
 
-/// Returns true when `params` contains `(key, value)`.
-pub fn has_param(params: Vec<(str, str)>, key: str, value: str) -> bool {
-    let i: u64 = 0
-    loop (i: u64 = i) {
-        if i >= params.len() { break }
-        let (k, v) = params[i]
-        if k == key && v == value {
-            return true
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "login" {
+            let lgname = param_value(params, "lgname") ?? ""
+            let lgtoken = param_value(params, "lgtoken") ?? ""
+            if lgtoken != "logintoken456" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"login":{"result":"FAIL","reason":"badtoken","message":"Invalid login token."}}"#,
+                }
+            }
+            if lgname == "success" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"login":{"result":"PASS","lgusername":"success"}}"#,
+                }
+            }
+            if lgname == "ui" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"login":{"result":"UI","message":"Two-factor authentication is required.","url":"https://example.org/Special:TwoFactorAuthentication"}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"login":{"result":"FAIL","reason":"wrongpassword","message":"Incorrect password."}}"#,
+            }
         }
-        continue(i + 1)
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
     }
-    false
 }
 
 test "page_content reads wikitext" {
@@ -89,5 +112,62 @@ test "create_page creates a new page" {
         assert created.title == "New Page"
         assert created.revid == 43
         assert created.text == "Welcome!"
+    }
+}
+
+test "login_token returns the login token" {
+    provide { Wiki.TestFake } {
+        let token = login_token() ?
+        assert token.token == "logintoken456"
+    }
+}
+
+test "login as a user succeeds" {
+    provide { Wiki.TestFake } {
+        let result = login(.User { username: "success", password: "secret" }) ?
+        match result {
+            .LoggedIn { username } => assert username == "success",
+            .Failed { reason, message } => fail WikiError.ApiError { code: reason, info: message },
+            .NeedsInteraction { .. } => fail WikiError.ApiError { code: "ui", info: "unexpected UI" },
+        }
+    }
+}
+
+test "login as a bot succeeds" {
+    provide { Wiki.TestFake } {
+        let result = login(.Bot { username: "success", bot_password: "botsecret" }) ?
+        match result {
+            .LoggedIn { username } => assert username == "success",
+            .Failed { reason, message } => fail WikiError.ApiError { code: reason, info: message },
+            .NeedsInteraction { .. } => fail WikiError.ApiError { code: "ui", info: "unexpected UI" },
+        }
+    }
+}
+
+test "login reports a wrong password" {
+    provide { Wiki.TestFake } {
+        let result = login(.User { username: "someone", password: "wrong" }) ?
+        match result {
+            .Failed { reason, message } => {
+                assert reason == "wrongpassword"
+                assert message == "Incorrect password."
+            },
+            .LoggedIn { .. } => fail WikiError.ApiError { code: "test", info: "expected failure" },
+            .NeedsInteraction { .. } => fail WikiError.ApiError { code: "ui", info: "unexpected UI" },
+        }
+    }
+}
+
+test "login reports when interaction is needed" {
+    provide { Wiki.TestFake } {
+        let result = login(.User { username: "ui", password: "x" }) ?
+        match result {
+            .NeedsInteraction { message, url } => {
+                assert message.contains("Two-factor")
+                assert url == .Some("https://example.org/Special:TwoFactorAuthentication")
+            },
+            .Failed { reason, message } => fail WikiError.ApiError { code: reason, info: message },
+            .LoggedIn { .. } => fail WikiError.ApiError { code: "test", info: "expected UI" },
+        }
     }
 }

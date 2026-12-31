@@ -61,6 +61,83 @@ pub fn edit_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad 
     EditToken { token }
 }
 
+/// Fetches a fresh login token (`query&meta=tokens&type=login`).
+pub fn login_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("query", [
+        ("meta", "tokens"),
+        ("type", "login"),
+    ]) ?
+    let parsed: ApiTokens = std.json.decode(resp.body) ?
+    let token = parsed.query.tokens.logintoken ?? ""
+    if token.is_empty() {
+        fail WikiError.InvalidToken
+    }
+    EditToken { token }
+}
+
+/// How to authenticate on the wiki.
+pub enum LoginMethod {
+    /// Log in as a regular user with username and password.
+    User { username: str, password: str },
+    /// Log in as a bot using BotPasswords. `username` is `Username@botpasswordname`.
+    Bot { username: str, bot_password: str },
+}
+
+/// Result of a login attempt.
+pub enum LoginResult {
+    /// Login succeeded. `username` is the authenticated account.
+    LoggedIn { username: str },
+    /// Login failed. `reason` and `message` describe why.
+    Failed { reason: str, message: str },
+    /// Login requires user interaction (2FA, CAPTCHA, etc.) before it can complete.
+    NeedsInteraction { message: str, url: Option<str> },
+}
+
+/// Log in to the wiki using `method`.
+/// Uses the two-step MediaWiki login flow: first obtains a `logintoken`,
+/// then POSTs `action=login` with the credentials as form data.
+/// Returns a `LoginResult` describing the outcome.
+///
+/// After a successful `LoggedIn` result, subsequent API calls made through
+/// `Wiki.Live` will carry the session — but only if a cookie store is
+/// wired into the HTTP client (see `http.Client.Cookies`).
+pub fn login(method: LoginMethod) -> LoginResult needs { Wiki } fails { WikiError, std.json.Bad } {
+    // Step 1: obtain a login token.
+    let token = login_token() ?
+    let lgtoken = token.token
+
+    // Step 2: POST the credentials.
+    let (lgname, lgpassword) = match method {
+        .User { username, password } => (username.clone(), password.clone()),
+        .Bot { username, bot_password } => (username.clone(), bot_password.clone()),
+    }
+    let resp = Wiki.request_post("login", [
+        ("lgname", lgname),
+        ("lgpassword", lgpassword),
+        ("lgtoken", lgtoken),
+        ("format", "json"),
+    ]) ?
+    let parsed: ApiLogin = std.json.decode(resp.body) ?
+    let .Some(login) = parsed.login else {
+        fail WikiError.ApiError { code: "no-login-result", info: "response has no login object" }
+    }
+    match login.result ?? "" {
+        "PASS" => .LoggedIn { username: login.lgusername ?? "" },
+        "FAIL" => .Failed {
+            reason: login.reason ?? "unknown",
+            message: login.message ?? "login failed",
+        },
+        "UI" => .NeedsInteraction {
+            message: login.message ?? "user interaction required",
+            url: login.url,
+        },
+        other => .Failed {
+            reason: "unknown",
+            message: "unexpected login result: $other",
+        },
+    }
+}
+
 /// Edits a page: fetches a token, then calls `action=edit`.
 pub fn edit_page(title: str, text: str, summary: str) -> PageContent needs { Wiki } fails { WikiError, std.json.Bad } {
     let token = edit_token() ?
@@ -160,7 +237,25 @@ pub struct TokensQuery {
 
 @derive(std.Json, std.Eq)
 pub struct Tokens {
-    pub csrftoken: str,
+    pub csrftoken: str = "",
+    pub logintoken: Option<str>,
+}
+
+/// `action=login` result shape.
+@derive(std.Json, std.Eq)
+pub struct ApiLogin {
+    pub batchcomplete: Option<str>,
+    pub login: Option<LoginData>,
+}
+
+/// The `login` object inside a login response.
+@derive(std.Json, std.Eq)
+pub struct LoginData {
+    pub result: Option<str>,
+    pub lgusername: Option<str>,
+    pub reason: Option<str>,
+    pub message: Option<str>,
+    pub url: Option<str>,
 }
 
 /// `action=edit` result shape.

@@ -9,8 +9,11 @@ pub struct ApiResponse {
 /// Effect service for talking to a MediaWiki API.
 /// Provide `Wiki.Live` in production, `Wiki.Fake` in tests.
 pub service Wiki default Wiki.Live {
-    /// Calls the MediaWiki API with `action` and query `params`.
+    /// Calls the MediaWiki API with `action` and query `params` (GET).
     fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError };
+    /// Calls the MediaWiki API with `action` and form-encoded `params` (POST).
+    /// Used for login and other actions that require a request body.
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError };
 }
 
 /// Live layer: hits a real MediaWiki API over HTTP.
@@ -33,14 +36,131 @@ pub layer Wiki.Live: Wiki needs { http.Client, std.sys.Env } fails { WikiError }
         }
         ApiResponse { ok: true, body }
     }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        let base = std.sys.Env.var("WIKI_API_BASE") ?? DEFAULT_API_BASE
+        let url = api_url(base, action, [("format", "json")])
+        let form_body: str = ""
+        let i: u64 = 0
+        loop (i: u64 = i) {
+            if i >= params.len() { break }
+            let (k, v) = params[i]
+            if i > 0 { form_body = "$form_body&" }
+            std.url.encode_form(mut form_body, k)
+            form_body = "$form_body="
+            std.url.encode_form(mut form_body, v)
+            continue(i + 1)
+        }
+        let body_bytes = std.bytes.of_str(form_body)
+        let req = try {
+            http.ClientRequest.post(url)
+                .with_header("Content-Type", "application/x-www-form-urlencoded") ?
+                .with_header("User-Agent", "wikibot.blood/0.1.0") ?
+                .with_bytes_body(body_bytes)
+        } catch { _ => fail WikiError.ApiError { code: "bad-header", info: "invalid request header" } }
+        let resp = try {
+            http.Client.execute(req) ?
+        } catch { e => fail WikiError.HttpError { status: 0, body: http.ClientError.describe(e) } }
+        let resp_body = try {
+            resp.text() ?
+        } catch { e => fail WikiError.HttpError { status: resp.status, body: http.ClientError.describe(e) } }
+        if !resp.is_ok() {
+            fail WikiError.HttpError { status: resp.status, body: resp_body }
+        }
+        ApiResponse { ok: true, body: resp_body }
+    }
 }
 
-/// Fake layer: returns canned responses registered with `Wiki.Fake.with_fixture`.
-/// Tests build one `Wiki.Fake` per test and provide it alongside this layer.
+/// Fake layer: returns canned responses, for tests without a real wiki.
+/// Dispatches on the action (and `lgname` for login) so tests can cover
+/// PASS / FAIL / UI login outcomes without a network or an account.
 pub layer Wiki.Fake: Wiki {
-    fn request(_action: str, _params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
-        fail WikiError.ApiError { code: "no-fixture", info: "register a fixture with Wiki.Fake.with_fixture" }
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" {
+            if has_param(params, "meta", "siteinfo") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"siteinfo":{"sitename":"Wikipedia","server":"https://en.wikipedia.org","wikiid":"enwiki","generator":"MediaWiki 1.43"}}}"#,
+                }
+            }
+            if has_param(params, "meta", "tokens") {
+                let token_type = param_value(params, "type") ?? ""
+                if token_type == "login" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"tokens":{"logintoken":"test-login-token"}}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"tokens":{"csrftoken":"test-csrf-token"}}}"#,
+                }
+            }
+            // default: page content
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{"pages":[{"pageid":1,"title":"Main Page","revisions":[{"revid":42,"user":"Example","timestamp":"2024-01-01T00:00:00Z","comment":"","slots":{"main":{"content":"Hello world"}}}]}}}"#,
+            }
+        }
+        if action == "edit" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"edit":{"pageid":1,"title":"Main Page","newrevid":43,"oldrevid":42,"result":"Success"}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
     }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "login" {
+            let lgname = param_value(params, "lgname") ?? ""
+            return if lgname == "success" {
+                ApiResponse {
+                    ok: true,
+                    body: r#"{"login":{"result":"PASS","lgusername":"success"}}"#,
+                }
+            } else if lgname == "fail" {
+                ApiResponse {
+                    ok: true,
+                    body: r#"{"login":{"result":"FAIL","reason":"wrongpassword","message":"Incorrect password."}}"#,
+                }
+            } else if lgname == "ui" {
+                ApiResponse {
+                    ok: true,
+                    body: r#"{"login":{"result":"UI","message":"Two-factor authentication is required.","url":"https://example.org/Special:TwoFactorAuthentication"}}"#,
+                }
+            } else {
+                fail WikiError.ApiError { code: "no-fixture", info: "no fixture for lgname $lgname" }
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+}
+
+/// Returns true when `params` contains `(key, value)`.
+pub fn has_param(params: Vec<(str, str)>, key: str, value: str) -> bool {
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= params.len() { break }
+        let (k, v) = params[i]
+        if k == key && v == value {
+            return true
+        }
+        continue(i + 1)
+    }
+    false
+}
+
+/// Returns the value for `key` in `params`, or `None` if absent.
+pub fn param_value(params: Vec<(str, str)>, key: str) -> Option<str> {
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= params.len() { break }
+        let (k, v) = params[i]
+        if k == key { return .Some(v.clone()) }
+        continue(i + 1)
+    }
+    .None
 }
 
 /// Builds a MediaWiki API URL with `action` and query `params`.

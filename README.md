@@ -17,6 +17,8 @@ Pywikibot is powerful but has a steep learning curve: you juggle `Site`, `Page`,
 | Read a page's wikitext | `page_content("Main Page")` |
 | Edit an existing page | `edit_page("Title", "new text", "fix typo")` |
 | Create a new page | `create_page("Title", "text", "new page")` |
+| Log in as a user | `login(.User { username, password })` |
+| Log in as a bot | `login(.Bot { username: "User@botname", bot_password })` |
 | Inspect a site | `site_info()` |
 | Test without a wiki | `provide { Wiki.Fake }` + a canned response |
 
@@ -83,9 +85,44 @@ std.sys.Stdio.write_out(content.text.to_str()? as [u8]) ?
 
 If the page does not exist, `page_content` fails with `WikiError.PageNotFound`.
 
+## Logging in
+
+Editing and creating pages needs an authenticated session. `login` runs the two-step MediaWiki login flow for you: it fetches a `logintoken`, then POSTs your credentials.
+
+### As a user
+
+```rust
+let result = login(.User { username: "MyName", password: "my-password" }) ?
+match result {
+    .LoggedIn { username } => std.sys.Stdio.eprintln("logged in as $username")?,
+    .Failed { reason, message } => std.sys.Stdio.eprintln("login failed: $reason — $message")?,
+    .NeedsInteraction { message, url } => std.sys.Stdio.eprintln("needs interaction: $message")?,
+}
+```
+
+### As a bot (BotPasswords)
+
+BotPasswords are the recommended way to run a bot. Create one at `Special:BotPasswords`; the username is `YourUsername@botpasswordname` and the password is the generated secret:
+
+```rust
+let result = login(.Bot { username: "MyName@mybot", bot_password: "the-generated-secret" }) ?
+```
+
+Both forms use the same `action=login` endpoint; only the credentials differ.
+
+`login` returns a `LoginResult`:
+
+| Variant | Meaning |
+|---|---|
+| `LoggedIn { username }` | Authentication succeeded |
+| `Failed { reason, message }` | Authentication failed (e.g. `wrongpassword`, `badtoken`, `throttled`) |
+| `NeedsInteraction { message, url }` | The wiki needs manual action first (2FA, CAPTCHA) |
+
+> **Sessions and cookies:** successful login returns session cookies that subsequent requests must send. Make sure a cookie store (e.g. `http.Client.Cookies`) is wired into the HTTP client you provide; otherwise later calls are treated as anonymous.
+
 ## Editing a page
 
-Editing needs a logged-in bot account. The framework fetches a fresh `csrftoken` for you:
+Editing needs a logged-in session (see above). The framework fetches a fresh `csrftoken` for you:
 
 ```rust
 let updated = edit_page("My sandbox", "Hello from wikibot.blood!", "test edit") ?
