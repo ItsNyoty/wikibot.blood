@@ -54,8 +54,42 @@ layer Wiki.AuthBlockedFake: Wiki {
     }
 }
 
-/// Two-step login fixture: only `type=login` returns a logintoken, and
-/// `action=login` succeeds only with lgtoken "logintoken456" and OATHToken "123456".
+/// Missing-userinfo fixture: the API answers with an empty object.
+layer Wiki.AuthNoUserinfoFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" && has_param(params, "meta", "userinfo") {
+            return ApiResponse {
+                ok: true,
+                body: r#"{}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for post $action" }
+    }
+}
+
+/// Empty-query fixture: the API answers with `query` but no `userinfo`.
+layer Wiki.AuthEmptyQueryFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" && has_param(params, "meta", "userinfo") {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for post $action" }
+    }
+}
+
+/// Two-factor clientlogin fixture: only `type=login` returns a logintoken, and
+/// `action=clientlogin` succeeds only with logintoken "logintoken456" and OATHToken "123456".
 layer Wiki.AuthLoginFake: Wiki {
     fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
         if action == "query" && has_param(params, "meta", "tokens") {
@@ -76,24 +110,24 @@ layer Wiki.AuthLoginFake: Wiki {
     }
 
     fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
-        if action == "login" {
-            let lgtoken = param_value(params, "lgtoken") ?? ""
-            if lgtoken != "logintoken456" {
+        if action == "clientlogin" {
+            let logintoken = param_value(params, "logintoken") ?? ""
+            if logintoken != "logintoken456" {
                 return ApiResponse {
                     ok: true,
-                    body: r#"{"login":{"result":"FAIL","reason":"badtoken","message":"Invalid login token."}}"#,
+                    body: r#"{"clientlogin":{"status":"FAIL","message":"Invalid login token."}}"#,
                 }
             }
             let code = param_value(params, "OATHToken") ?? ""
             if code == "123456" {
                 return ApiResponse {
                     ok: true,
-                    body: r#"{"login":{"result":"PASS","lgusername":"Alice"}}"#,
+                    body: r#"{"clientlogin":{"status":"PASS","username":"Alice"}}"#,
                 }
             }
             return ApiResponse {
                 ok: true,
-                body: r#"{"login":{"result":"FAIL","reason":"wrongpassword","message":"Incorrect password."}}"#,
+                body: r#"{"clientlogin":{"status":"FAIL","message":"Incorrect password."}}"#,
             }
         }
         fail WikiError.ApiError { code: "no-fixture", info: "no fixture for post $action" }
@@ -116,6 +150,40 @@ fn auth_error_label() -> str needs { Wiki } {
         WikiError.EditConflict => "editconflict",
         WikiError.InvalidToken => "invalidtoken",
         std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Returns the API error code `user_info` raises (or "ok"), exhaustive catch.
+fn auth_userinfo_error_code() -> str needs { Wiki } {
+    try {
+        let _ = user_info() ?
+        "ok"
+    } catch {
+        WikiError.ApiError { code, .. } => code,
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.EditConflict => "editconflict",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Returns a short label for any `WikiError` (exhaustive).
+fn wiki_error_label(e: WikiError) -> str {
+    match e {
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.ApiError { .. } => "apierror",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
     }
 }
 
@@ -195,7 +263,7 @@ test "auth: login_2fa rejects the wrong code" {
         let result = login_2fa(.User { username: "Alice", password: "secret" }, "000000") ?
         match result {
             .Failed { reason, message } => {
-                assert reason == "wrongpassword"
+                assert reason == "clientlogin-failed"
                 assert message == "Incorrect password."
             },
             .LoggedIn { .. } => fail WikiError.ApiError { code: "test", info: "expected failure" },
@@ -212,5 +280,53 @@ test "auth: login_2fa sends OATHToken for a bot login" {
             .Failed { reason, message } => fail WikiError.ApiError { code: reason, info: message },
             .NeedsInteraction { .. } => fail WikiError.ApiError { code: "ui", info: "unexpected UI" },
         }
+    }
+}
+
+test "auth: user_info fails ApiError no-userinfo when response is empty" {
+    provide { Wiki.AuthNoUserinfoFake } {
+        assert auth_userinfo_error_code() == "no-userinfo"
+    }
+}
+
+test "auth: user_info fails ApiError no-userinfo when query has no userinfo" {
+    provide { Wiki.AuthEmptyQueryFake } {
+        assert auth_userinfo_error_code() == "no-userinfo"
+    }
+}
+
+test "auth: api_error_to_wiki_error maps blocked to UserBlocked" {
+    let e = api_error_to_wiki_error(ApiErrorObject { code: "blocked", info: "You have been blocked" })
+    assert wiki_error_label(e) == "userblocked"
+}
+
+test "auth: api_error_to_wiki_error maps autoblocked to UserBlocked" {
+    let e = api_error_to_wiki_error(ApiErrorObject { code: "autoblocked", info: "Autoblocked" })
+    assert wiki_error_label(e) == "userblocked"
+}
+
+test "auth: api_error_to_wiki_error maps notloggedin to NotLoggedIn" {
+    let e = api_error_to_wiki_error(ApiErrorObject { code: "notloggedin", info: "Not logged in" })
+    assert wiki_error_label(e) == "notloggedin"
+}
+
+test "auth: api_error_to_wiki_error maps assertuserfailed to NotLoggedIn" {
+    let e = api_error_to_wiki_error(ApiErrorObject { code: "assertuserfailed", info: "User is not logged in" })
+    assert wiki_error_label(e) == "notloggedin"
+}
+
+test "auth: api_error_to_wiki_error maps editconflict to EditConflict" {
+    let e = api_error_to_wiki_error(ApiErrorObject { code: "editconflict", info: "Edit conflict" })
+    assert wiki_error_label(e) == "editconflict"
+}
+
+test "auth: api_error_to_wiki_error keeps unknown codes as ApiError" {
+    let e = api_error_to_wiki_error(ApiErrorObject { code: "something-else", info: "boom" })
+    match e {
+        WikiError.ApiError { code, info } => {
+            assert code == "something-else"
+            assert info == "boom"
+        },
+        other => fail WikiError.ApiError { code: "unexpected", info: wiki_error_label(other) },
     }
 }

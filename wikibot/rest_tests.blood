@@ -38,7 +38,7 @@ layer Wiki.TestFake: Wiki {
             // default: page content
             return ApiResponse {
                 ok: true,
-                body: r#"{"query":{"pages":[{"pageid":1,"title":"Main Page","revisions":[{"revid":42,"user":"Example","timestamp":"2024-01-01T00:00:00Z","comment":"","slots":{"main":{"content":"Hello world"}}}]}}}"#,
+                body: r#"{"query":{"pages":[{"pageid":1,"title":"Main Page","revisions":[{"revid":42,"user":"Example","timestamp":"2024-01-01T00:00:00Z","comment":"","slots":{"main":{"content":"Hello world"}}}]}]}}"#,
             }
         }
         fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
@@ -70,6 +70,18 @@ layer Wiki.TestFake: Wiki {
                 return ApiResponse {
                     ok: true,
                     body: r#"{"login":{"result":"PASS","lgusername":"success"}}"#,
+                }
+            }
+            if lgname == "wikiuser" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"login":{"result":"Success","lgusername":"wikiuser"}}"#,
+                }
+            }
+            if lgname == "failed" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"login":{"result":"Failed","reason":"wrongpassword","message":"Incorrect password."}}"#,
                 }
             }
             if lgname == "ui" {
@@ -144,6 +156,31 @@ test "login as a user succeeds" {
         match result {
             .LoggedIn { username } => assert username == "success",
             .Failed { reason, message } => fail WikiError.ApiError { code: reason, info: message },
+            .NeedsInteraction { .. } => fail WikiError.ApiError { code: "ui", info: "unexpected UI" },
+        }
+    }
+}
+
+test "login maps MediaWiki Success result" {
+    provide { Wiki.TestFake } {
+        let result = login(.User { username: "wikiuser", password: "secret" }) ?
+        match result {
+            .LoggedIn { username } => assert username == "wikiuser",
+            .Failed { reason, message } => fail WikiError.ApiError { code: reason, info: message },
+            .NeedsInteraction { .. } => fail WikiError.ApiError { code: "ui", info: "unexpected UI" },
+        }
+    }
+}
+
+test "login maps MediaWiki Failed result" {
+    provide { Wiki.TestFake } {
+        let result = login(.User { username: "failed", password: "wrong" }) ?
+        match result {
+            .Failed { reason, message } => {
+                assert reason == "wrongpassword"
+                assert message == "Incorrect password."
+            },
+            .LoggedIn { .. } => fail WikiError.ApiError { code: "test", info: "expected failure" },
             .NeedsInteraction { .. } => fail WikiError.ApiError { code: "ui", info: "unexpected UI" },
         }
     }

@@ -1,9 +1,10 @@
 namespace wikibot.blood
 
-// Tests for tokens.blood: generic `token(kind)` and the patrol/watch/delete/
-// move/import convenience wrappers. `Wiki.TokensFake` answers `meta=tokens`
-// with a per-kind token map that also contains decoy keys, so tests prove the
-// function looks up `<kind>token` rather than picking the first entry.
+// Tests for tokens.blood: generic `token(kind)` and the patrol/watch/rollback
+// and csrf-backed delete/move/import convenience wrappers. `Wiki.TokensFake`
+// answers `meta=tokens` with a per-kind token map that also contains decoy
+// keys, so tests prove the function looks up `<kind>token` rather than picking
+// the first entry.
 
 /// A fake `Wiki` layer that answers `meta=tokens` requests for each token kind.
 layer Wiki.TokensFake: Wiki {
@@ -57,6 +58,12 @@ layer Wiki.TokensFake: Wiki {
                 body: r#"{"batchcomplete":"","query":{"tokens":{"importtoken":"itok","movetoken":"decoy-move"}}}"#,
             }
         }
+        if kind == "rollback" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"batchcomplete":"","query":{"tokens":{"rollbacktoken":"rbtok","csrftoken":"decoy-csrf"}}}"#,
+            }
+        }
         // MediaWiki answers an unknown token type with an empty `query.tokens`.
         ApiResponse {
             ok: true,
@@ -66,6 +73,24 @@ layer Wiki.TokensFake: Wiki {
 
     fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
         fail WikiError.ApiError { code: "no-fixture", info: "tokens fake has no POST fixture for $action" }
+    }
+}
+
+/// A fake `Wiki` layer that, like MediaWiki for an anonymous caller,
+/// returns the placeholder token `+\` for csrf.
+layer Wiki.TokensAnonFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" && has_param(params, "meta", "tokens") {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{"tokens":{"csrftoken":"+\\"}}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "anon tokens fake only answers meta=tokens" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "anon tokens fake has no POST fixture for $action" }
     }
 }
 
@@ -124,24 +149,76 @@ test "tokens: watch_token wrapper returns watch token" {
     }
 }
 
-test "tokens: delete_token wrapper returns delete token" {
+test "tokens: delete_token wrapper returns the csrf token" {
     provide { Wiki.TokensFake } {
         let t = delete_token() ?
-        assert t.token == "dtok"
+        assert t.token == "ctok"
     }
 }
 
-test "tokens: move_token wrapper returns move token" {
+test "tokens: move_token wrapper returns the csrf token" {
     provide { Wiki.TokensFake } {
         let t = move_token() ?
-        assert t.token == "mtok"
+        assert t.token == "ctok"
     }
 }
 
-test "tokens: import_token wrapper returns import token" {
+test "tokens: import_token wrapper returns the csrf token" {
     provide { Wiki.TokensFake } {
         let t = import_token() ?
-        assert t.token == "itok"
+        assert t.token == "ctok"
+    }
+}
+
+test "tokens: rollback_token wrapper returns rollback token" {
+    provide { Wiki.TokensFake } {
+        let t = rollback_token() ?
+        assert t.token == "rbtok"
+    }
+}
+
+/// Error label for `token("csrf")` against the anonymous placeholder fake.
+fn tokens_anon_error_label() -> str needs { Wiki } {
+    try {
+        let _ = token("csrf") ?
+        "ok"
+    } catch {
+        WikiError.InvalidToken => "invalidtoken",
+        WikiError.ApiError { .. } => "apierror",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Error label for `edit_token()` against the anonymous placeholder fake.
+fn tokens_anon_edit_error_label() -> str needs { Wiki } {
+    try {
+        let _ = edit_token() ?
+        "ok"
+    } catch {
+        WikiError.InvalidToken => "invalidtoken",
+        WikiError.ApiError { .. } => "apierror",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+test "tokens: placeholder token from anonymous caller fails InvalidToken" {
+    provide { Wiki.TokensAnonFake } {
+        assert tokens_anon_error_label() == "invalidtoken"
+        assert tokens_anon_edit_error_label() == "invalidtoken"
     }
 }
 

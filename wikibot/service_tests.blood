@@ -1,0 +1,84 @@
+namespace wikibot.blood
+
+// Tests for service.blood: the default `Wiki.Fake` fixtures that back the v0.4
+// helpers (user_info, generic tokens, login/edit tokens) without a network.
+
+/// Maps a `WikiError` or JSON decode failure to a short tag for assertions.
+fn service_error_label(e: WikiError) -> str {
+    match e {
+        WikiError.InvalidToken => "invalidtoken",
+        WikiError.ApiError { .. } => "apierror",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+    }
+}
+
+test "service: default fake user_info is anonymous with id 0" {
+    provide { Wiki.Fake } {
+        let user = user_info() ?
+        assert user.id == 0
+        assert user.anon
+        assert user.name == "127.0.0.1"
+    }
+}
+
+test "service: default fake token(patrol) returns test-patrol-token" {
+    provide { Wiki.Fake } {
+        let t = token("patrol") ?
+        assert t.token == "test-patrol-token"
+    }
+}
+
+test "service: default fake token(watch) returns test-watch-token" {
+    provide { Wiki.Fake } {
+        let t = token("watch") ?
+        assert t.token == "test-watch-token"
+    }
+}
+
+test "service: default fake token(rollback) returns test-rollback-token" {
+    provide { Wiki.Fake } {
+        let t = token("rollback") ?
+        assert t.token == "test-rollback-token"
+    }
+}
+
+test "service: default fake token(nope) fails with InvalidToken" {
+    provide { Wiki.Fake } {
+        let result = try {
+            let _ = token("nope") ?
+            "ok"
+        } catch {
+            WikiError.InvalidToken => service_error_label(WikiError.InvalidToken),
+            WikiError.ApiError { .. } => service_error_label(WikiError.ApiError { code: "", info: "" }),
+            WikiError.EditConflict => service_error_label(WikiError.EditConflict),
+            WikiError.PageNotFound { .. } => service_error_label(WikiError.PageNotFound { title: "" }),
+            WikiError.InvalidTitle { .. } => service_error_label(WikiError.InvalidTitle { title: "" }),
+            WikiError.HttpError { .. } => service_error_label(WikiError.HttpError { status: 0, body: "" }),
+            WikiError.JsonError { .. } => service_error_label(WikiError.JsonError { message: "" }),
+            WikiError.NotLoggedIn => service_error_label(WikiError.NotLoggedIn),
+            WikiError.UserBlocked { .. } => service_error_label(WikiError.UserBlocked { info: "" }),
+            std.json.Bad { .. } => "badjson",
+        }
+        assert result == "invalidtoken"
+    }
+}
+
+test "service: default fake login_token still returns test-login-token" {
+    provide { Wiki.Fake } {
+        let t = login_token() ?
+        assert t.token == "test-login-token"
+    }
+}
+
+test "service: default fake edit_token still returns test-csrf-token" {
+    provide { Wiki.Fake } {
+        let t = edit_token() ?
+        assert t.token == "test-csrf-token"
+    }
+}

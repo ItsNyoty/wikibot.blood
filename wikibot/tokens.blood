@@ -1,10 +1,11 @@
 namespace wikibot.blood
 
-// Generic MediaWiki token fetching. MediaWiki exposes many token types
+// Generic MediaWiki token fetching. MediaWiki exposes a few token types
 // through `action=query&meta=tokens&type=<kind>` (csrf, login, patrol,
-// watch, delete, move, import, ...). The response places the token under
-// the key `<kind>token`, so the token map is decoded dynamically rather
-// than through a fixed struct.
+// watch, rollback, ...). Delete, move and import are not token types in
+// MediaWiki — those actions use the csrf token. The response places the
+// token under the key `<kind>token`, so the token map is decoded
+// dynamically rather than through a fixed struct.
 
 /// Envelope for the `query&meta=tokens` response.
 @derive(std.Json, std.Eq)
@@ -20,9 +21,10 @@ pub struct TokenMapQuery {
 }
 
 /// Fetches a token of the given MediaWiki token `kind` (for example `csrf`,
-/// `patrol`, `watch`, `delete`, `move`, `import` or `login`).
+/// `login`, `patrol`, `watch` or `rollback`).
 /// Fails with `WikiError.InvalidToken` when the response has no token for
-/// `kind` (empty or missing key), which is how MediaWiki answers an unknown type.
+/// `kind` (empty or missing key), which is how MediaWiki answers an unknown type,
+/// or when MediaWiki returns the anonymous placeholder token `+\`.
 pub fn token(kind: str) -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
     let resp = Wiki.request("query", [
         ("meta", "tokens"),
@@ -36,7 +38,7 @@ pub fn token(kind: str) -> EditToken needs { Wiki } fails { WikiError, std.json.
     let .Some(value) = m.get_cloned(key.clone()) else {
         fail WikiError.InvalidToken
     }
-    if value.is_empty() {
+    if value.is_empty() || value == "+\\" {
         fail WikiError.InvalidToken
     }
     EditToken { token: value }
@@ -52,17 +54,25 @@ pub fn watch_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad
     token("watch") ?
 }
 
-/// Fetches a delete token (`type=delete`).
+/// Fetches a rollback token (`type=rollback`).
+pub fn rollback_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+    token("rollback") ?
+}
+
+/// Returns the csrf token MediaWiki uses for delete.
+/// MediaWiki has no `delete` token type: `action=delete` uses the csrf token.
 pub fn delete_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
-    token("delete") ?
+    edit_token() ?
 }
 
-/// Fetches a move token (`type=move`).
+/// Returns the csrf token MediaWiki uses for move.
+/// MediaWiki has no `move` token type: `action=move` uses the csrf token.
 pub fn move_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
-    token("move") ?
+    edit_token() ?
 }
 
-/// Fetches an import token (`type=import`).
+/// Returns the csrf token MediaWiki uses for import.
+/// MediaWiki has no `import` token type: `action=import` uses the csrf token.
 pub fn import_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
-    token("import") ?
+    edit_token() ?
 }

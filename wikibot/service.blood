@@ -77,21 +77,29 @@ fn live_request_post(api_base: str, user_agent: str, bearer: Option<str>, action
     ApiResponse { ok: true, body: resp_body }
 }
 
+/// Reads environment variable `name`, treating an exported-but-empty value as unset.
+fn env_non_empty(name: str) -> Option<str> needs { std.sys.Env } {
+    match std.sys.Env.var(name) {
+        .Some(value) => if value.is_empty() { .None } else { .Some(value) },
+        .None => .None,
+    }
+}
+
 /// Live layer: hits a real MediaWiki API over HTTP.
 /// Reads `WIKI_API_BASE`, `WIKI_USER_AGENT` and `WIKI_ACCESS_TOKEN` (OAuth 2.0 Bearer).
 /// Provide `http.Client.Live` (and a TLS backend such as `tls.awslc`) when you use this layer.
 pub layer Wiki.Live: Wiki needs { http.Client, std.sys.Env } fails { WikiError } {
     fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
-        let base = std.sys.Env.var("WIKI_API_BASE") ?? DEFAULT_API_BASE
-        let user_agent = std.sys.Env.var("WIKI_USER_AGENT") ?? DEFAULT_USER_AGENT
-        let token = std.sys.Env.var("WIKI_ACCESS_TOKEN")
+        let base = env_non_empty("WIKI_API_BASE") ?? DEFAULT_API_BASE
+        let user_agent = env_non_empty("WIKI_USER_AGENT") ?? DEFAULT_USER_AGENT
+        let token = env_non_empty("WIKI_ACCESS_TOKEN")
         live_request(base, user_agent, token, action, params) ?
     }
 
     fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
-        let base = std.sys.Env.var("WIKI_API_BASE") ?? DEFAULT_API_BASE
-        let user_agent = std.sys.Env.var("WIKI_USER_AGENT") ?? DEFAULT_USER_AGENT
-        let token = std.sys.Env.var("WIKI_ACCESS_TOKEN")
+        let base = env_non_empty("WIKI_API_BASE") ?? DEFAULT_API_BASE
+        let user_agent = env_non_empty("WIKI_USER_AGENT") ?? DEFAULT_USER_AGENT
+        let token = env_non_empty("WIKI_ACCESS_TOKEN")
         live_request_post(base, user_agent, token, action, params) ?
     }
 }
@@ -121,6 +129,12 @@ pub layer Wiki.Fake: Wiki {
                     body: r#"{"query":{"siteinfo":{"sitename":"Wikipedia","server":"https://en.wikipedia.org","wikiid":"enwiki","generator":"MediaWiki 1.43"}}}"#,
                 }
             }
+            if has_param(params, "meta", "userinfo") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"userinfo":{"id":0,"name":"127.0.0.1","anon":true,"groups":["*"]}}}"#,
+                }
+            }
             if has_param(params, "meta", "tokens") {
                 let token_type = param_value(params, "type") ?? ""
                 if token_type == "login" {
@@ -133,6 +147,12 @@ pub layer Wiki.Fake: Wiki {
                     return ApiResponse {
                         ok: true,
                         body: r#"{"query":{"tokens":{"csrftoken":"test-csrf-token"}}}"#,
+                    }
+                }
+                if token_type == "patrol" || token_type == "watch" || token_type == "rollback" {
+                    return ApiResponse {
+                        ok: true,
+                        body: "{\"query\":{\"tokens\":{\"${token_type}token\":\"test-${token_type}-token\"}}}",
                     }
                 }
                 // MediaWiki answers an unknown token type with an empty `query.tokens`.

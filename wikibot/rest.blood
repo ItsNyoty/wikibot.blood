@@ -117,12 +117,12 @@ pub fn login(method: LoginMethod) -> LoginResult needs { Wiki } fails { WikiErro
     let lgtoken = token.token
 
     // Step 2: POST the credentials.
-    let (lgname, lgpassword) = match method {
+    let (username, lgpassword) = match method {
         .User { username, password } => (username.clone(), password.clone()),
         .Bot { username, bot_password } => (username.clone(), bot_password.clone()),
     }
     let resp = Wiki.request_post("login", [
-        ("lgname", lgname),
+        ("lgname", username.clone()),
         ("lgpassword", lgpassword),
         ("lgtoken", lgtoken),
     ]) ?
@@ -130,11 +130,18 @@ pub fn login(method: LoginMethod) -> LoginResult needs { Wiki } fails { WikiErro
     let .Some(login) = parsed.login else {
         fail WikiError.ApiError { code: "no-login-result", info: "response has no login object" }
     }
-    match login.result ?? "" {
-        "PASS" => .LoggedIn { username: login.lgusername ?? "" },
-        "FAIL" => .Failed {
-            reason: login.reason ?? "unknown",
-            message: login.message ?? "login failed",
+    let result = login.result ?? ""
+    match result.clone() {
+        // `action=login` answers "Success"; PASS/FAIL/UI are kept for
+        // compatibility with older fixtures.
+        "Success" | "PASS" => .LoggedIn { username: login.lgusername ?? username },
+        "Failed" | "FAIL" => .Failed {
+            reason: login.reason.clone() ?? "unknown",
+            message: login.message ?? login.reason ?? "login failed",
+        },
+        "Aborted" | "NeedToken" | "WrongToken" => .Failed {
+            reason: result.clone(),
+            message: login.message ?? login.reason ?? "login failed",
         },
         "UI" => .NeedsInteraction {
             message: login.message ?? "user interaction required",
@@ -377,12 +384,12 @@ pub fn api_error_of(body: str) -> Option<ApiErrorObject> {
 
 /// Maps a MediaWiki API error to a typed `WikiError` when the code is known:
 /// `notloggedin` / `assertuserfailed` / `assertbotfailed` → `NotLoggedIn`,
-/// `blocked` → `UserBlocked`, `editconflict` → `EditConflict`;
+/// `blocked` / `autoblocked` → `UserBlocked`, `editconflict` → `EditConflict`;
 /// everything else stays `ApiError`.
 pub fn api_error_to_wiki_error(e: ApiErrorObject) -> WikiError {
     match e.code {
         "notloggedin" | "assertuserfailed" | "assertbotfailed" => WikiError.NotLoggedIn,
-        "blocked" => WikiError.UserBlocked { info: e.info.clone() },
+        "blocked" | "autoblocked" => WikiError.UserBlocked { info: e.info.clone() },
         "editconflict" => WikiError.EditConflict,
         _ => WikiError.ApiError { code: e.code.clone(), info: e.info.clone() },
     }
