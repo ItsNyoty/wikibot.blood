@@ -1,0 +1,70 @@
+namespace wikibot.blood
+
+// Pure ProofreadPage (Wikisource) title helpers.
+// These functions only build and inspect title strings; no wiki or service is
+// needed.
+
+/// Returns the ProofreadPage index page title for `index`, for example
+/// `index_title("Example.djvu")` is `"Index:Example.djvu"`.
+pub fn index_title(index: str) -> str {
+    "Index:${index}"
+}
+
+/// Returns the ProofreadPage page title for `page` of `index`, for example
+/// `page_title("Example.djvu", 5)` is `"Page:Example.djvu/5"`.
+pub fn page_title(index: str, page: u64) -> str {
+    "Page:${index}/${page}"
+}
+
+/// Returns true when `title` looks like a ProofreadPage page title: it starts
+/// with the exact prefix `"Page:"` and contains a `"/"` somewhere after it.
+pub fn is_proofread_page(title: str) -> bool {
+    title.starts_with("Page:") && title.contains("/")
+}
+
+/// Returns the byte index of the last `"/"` in `s`, or `None` when there is none.
+priv fn last_slash(s: str) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..s.len() {
+        if s.byte(i) == 47u8 { found = .Some(i) }
+    }
+    found
+}
+
+/// Extracts the page number from a ProofreadPage page title. For a title that
+/// starts with `"Page:"`, the bytes after the last `"/"` must be a non-empty
+/// unsigned decimal integer that fits in `u64`. Otherwise returns `None`.
+pub fn proofread_page_number(title: str) -> Option<u64> {
+    if !title.starts_with("Page:") { return .None }
+    match last_slash(title) {
+        .Some(pos) => {
+            let start: u64 = pos + 1
+            if start >= title.len() { return .None }
+            let number: u64 = try {
+                std.num.parse_u64(title[start..title.len()]) ?
+            } catch {
+                std.Malformed { .. } => return .None,
+                std.Overflow {} => return .None,
+            }
+            .Some(number)
+        },
+        .None => .None,
+    }
+}
+
+/// Extracts the index (book) name from a ProofreadPage page title: the text
+/// between the `"Page:"` prefix and the last `"/"`. For example
+/// `proofread_index_of("Page:Example.djvu/5")` is `Some("Example.djvu")`.
+/// Returns `None` when the title does not start with `"Page:"`, has no `"/"`,
+/// or has an empty index between the prefix and the slash. The suffix after
+/// the slash is not required to be numeric.
+pub fn proofread_index_of(title: str) -> Option<str> {
+    if !title.starts_with("Page:") { return .None }
+    match last_slash(title) {
+        .Some(pos) => {
+            if pos <= 5 { return .None }
+            .Some(title[5..pos].clone())
+        },
+        .None => .None,
+    }
+}

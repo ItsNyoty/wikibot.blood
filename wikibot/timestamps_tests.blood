@@ -1,0 +1,121 @@
+namespace wikibot.blood
+
+// Tests for timestamps.blood: RFC 3339 validation, normalization, pure year and
+// date prefix helpers, and MediaWiki timestamp validation.
+// All functions under test are pure; no fake layer is needed.
+
+// ----- rfc3339_valid -----
+
+test "timestamps: rfc3339_valid accepts Z, offsets, fractions and leap days" {
+    assert rfc3339_valid("2024-01-01T00:00:00Z")
+    assert rfc3339_valid("2024-06-15T12:30:45+02:00")
+    assert rfc3339_valid("2024-06-15T12:30:45-05:30")
+    assert rfc3339_valid("2024-06-15T12:30:45.125Z")
+    assert rfc3339_valid("2024-02-29T23:59:59Z")
+    assert rfc3339_valid("1970-01-01T00:00:00+00:00")
+}
+
+test "timestamps: rfc3339_valid rejects malformed and non-RFC3339 input" {
+    assert !rfc3339_valid("")
+    assert !rfc3339_valid("not-a-date")
+    assert !rfc3339_valid("2024-01-01")
+    assert !rfc3339_valid("2024-01-01T00:00:00")
+    assert !rfc3339_valid("2024-13-01T00:00:00Z")
+    assert !rfc3339_valid("2024-02-30T00:00:00Z")
+    assert !rfc3339_valid("2024-01-01T24:00:00Z")
+    assert !rfc3339_valid("2024-01-01 00:00:00Z")
+    assert !rfc3339_valid("2024-01-01T00:00:00Zextra")
+}
+
+test "timestamps: rfc3339_valid does not trim surrounding whitespace" {
+    assert !rfc3339_valid(" 2024-01-01T00:00:00Z")
+    assert !rfc3339_valid("2024-01-01T00:00:00Z ")
+    assert !rfc3339_valid("\t2024-01-01T00:00:00Z\n")
+}
+
+// ----- rfc3339_normalize -----
+
+test "timestamps: rfc3339_normalize keeps UTC instants unchanged" {
+    assert rfc3339_normalize("2024-01-01T00:00:00Z") == .Some("2024-01-01T00:00:00Z")
+    assert rfc3339_normalize("1970-01-01T00:00:00Z") == .Some("1970-01-01T00:00:00Z")
+    assert rfc3339_normalize("1999-12-31T23:59:59Z") == .Some("1999-12-31T23:59:59Z")
+}
+
+test "timestamps: rfc3339_normalize converts timezone offsets to UTC" {
+    assert rfc3339_normalize("2024-01-01T02:00:00+02:00") == .Some("2024-01-01T00:00:00Z")
+    assert rfc3339_normalize("2023-12-31T19:00:00-05:00") == .Some("2024-01-01T00:00:00Z")
+    assert rfc3339_normalize("2024-06-15T12:30:45+05:30") == .Some("2024-06-15T07:00:45Z")
+}
+
+test "timestamps: rfc3339_normalize trims fractional seconds and keeps meaningful ones" {
+    assert rfc3339_normalize("2024-01-01T00:00:00.000Z") == .Some("2024-01-01T00:00:00Z")
+    assert rfc3339_normalize("2024-01-01T00:00:00.500Z") == .Some("2024-01-01T00:00:00.5Z")
+    assert rfc3339_normalize("2024-01-01T00:00:00.125000000Z") == .Some("2024-01-01T00:00:00.125Z")
+}
+
+test "timestamps: rfc3339_normalize returns None for invalid input" {
+    assert rfc3339_normalize("").is_none()
+    assert rfc3339_normalize("not-a-date").is_none()
+    assert rfc3339_normalize("2024-01-01T00:00:00").is_none()
+    assert rfc3339_normalize("2024-02-30T00:00:00Z").is_none()
+    assert rfc3339_normalize(" 2024-01-01T00:00:00Z").is_none()
+}
+
+// ----- rfc3339_year -----
+
+test "timestamps: rfc3339_year reads the leading four-digit year" {
+    assert rfc3339_year("2024-01-01T00:00:00Z") == .Some(2024)
+    assert rfc3339_year("1970-01-01T00:00:00Z") == .Some(1970)
+    assert rfc3339_year("0000-01-01T00:00:00Z") == .Some(0)
+    assert rfc3339_year("9999-12-31T23:59:59Z") == .Some(9999)
+    assert rfc3339_year("1999-12-31T23:59:59-05:00") == .Some(1999)
+    assert rfc3339_year("2024-") == .Some(2024)
+}
+
+test "timestamps: rfc3339_year rejects bad shape" {
+    assert rfc3339_year("").is_none()
+    assert rfc3339_year("202").is_none()
+    assert rfc3339_year("2024").is_none()
+    assert rfc3339_year("abcd-01-01T00:00:00Z").is_none()
+    assert rfc3339_year("2024/01/01T00:00:00Z").is_none()
+    assert rfc3339_year(" 2024-01-01T00:00:00Z").is_none()
+    assert rfc3339_year("202-4-01-01T00:00:00Z").is_none()
+}
+
+// ----- rfc3339_date -----
+
+test "timestamps: rfc3339_date returns the YYYY-MM-DD prefix" {
+    assert rfc3339_date("2024-01-01T00:00:00Z") == .Some("2024-01-01")
+    assert rfc3339_date("2024-06-15T12:30:45+02:00") == .Some("2024-06-15")
+    assert rfc3339_date("2024-02-29T23:59:59.5Z") == .Some("2024-02-29")
+    assert rfc3339_date("2024-01-01") == .Some("2024-01-01")
+}
+
+test "timestamps: rfc3339_date is a pure shape check" {
+    assert rfc3339_date("2024-99-99T00:00:00Z") == .Some("2024-99-99")
+    assert rfc3339_date("").is_none()
+    assert rfc3339_date("2024-1-01T00:00:00Z").is_none()
+    assert rfc3339_date("2024/01/01T00:00:00Z").is_none()
+    assert rfc3339_date("2024-01-0xT00:00:00Z").is_none()
+    assert rfc3339_date("abcd-01-01T00:00:00Z").is_none()
+    assert rfc3339_date(" 2024-01-01T00:00:00Z").is_none()
+}
+
+// ----- mediawiki_timestamp_valid -----
+
+test "timestamps: mediawiki_timestamp_valid accepts UTC Z timestamps" {
+    assert mediawiki_timestamp_valid("2024-01-01T00:00:00Z")
+    assert mediawiki_timestamp_valid("2024-02-29T23:59:59Z")
+    assert mediawiki_timestamp_valid("2024-06-15T12:30:45.125Z")
+    assert mediawiki_timestamp_valid("1970-01-01T00:00:00Z")
+}
+
+test "timestamps: mediawiki_timestamp_valid rejects offsets, lowercase z and invalid values" {
+    assert !mediawiki_timestamp_valid("2024-01-01T00:00:00+02:00")
+    assert !mediawiki_timestamp_valid("2024-01-01T00:00:00-05:00")
+    assert !mediawiki_timestamp_valid("2024-01-01T00:00:00z")
+    assert !mediawiki_timestamp_valid("2024-01-01T00:00:00")
+    assert !mediawiki_timestamp_valid("2024-02-30T00:00:00Z")
+    assert !mediawiki_timestamp_valid("")
+    assert !mediawiki_timestamp_valid("2024-01-01T00:00:00Z ")
+}

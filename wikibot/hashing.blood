@@ -1,0 +1,97 @@
+namespace wikibot.blood
+
+// Pure hashing and near-duplicate detection helpers: 64-bit FNV-1a,
+// whitespace tokenization, 64-bit SimHash, Hamming distance and a
+// near-duplicate threshold check. Every function is deterministic and
+// needs no Wiki service or effects.
+
+/// Standard 64-bit FNV-1a over the UTF-8 bytes of `text`.
+///
+/// Offset basis is 14695981039346656037 and prime is 1099511628211; each
+/// byte is XORed into the hash and then multiplied modulo 2^64 (wrapping).
+/// The empty string yields the offset basis.
+///
+/// Known vectors: `fnv1a64("") == 14695981039346656037`,
+/// `fnv1a64("hello") == 11831194018420276491` (0xa430d84680aabd0b).
+@overflow(wrap)
+pub fn fnv1a64(text: str) -> u64 {
+    let h: u64 = 14695981039346656037
+    for i in 0..text.len() {
+        let b: u64 = text.byte(i).to_u64()
+        h = (h ^ b) * 1099511628211
+    }
+    h
+}
+
+/// Splits `text` on any run of ASCII whitespace (space, tab, newline, CR)
+/// into non-empty tokens. Case and all other bytes are preserved; empty
+/// input or whitespace-only input yields an empty list.
+pub fn tokenize(text: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let n: u64 = text.len()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let b = text.byte(i)
+        let ws: bool = b == 32 || b == 9 || b == 10 || b == 13
+        if ws {
+            if i > start {
+                out.push(text[start..i].clone())
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    if n > start {
+        out.push(text[start..n].clone())
+    }
+    out
+}
+
+/// 64-bit SimHash of `text`.
+///
+/// Tokenizes `text` with `tokenize` (case preserved), hashes each token with
+/// `fnv1a64`, and for every bit position adds 1 when the token's bit is set
+/// and subtracts 1 when it is clear. Result bit `i` is 1 when the counter for
+/// position `i` is strictly positive. Empty or whitespace-only text gives 0.
+/// Duplicate tokens count as separate tokens (each contributes weight 1).
+pub fn simhash64(text: str) -> u64 {
+    let tokens = tokenize(text)
+    if tokens.len() == 0 { return 0 }
+    let counters: [i64; 64] = [0i64; 64]
+    for t in 0..tokens.len() {
+        let h: u64 = fnv1a64(tokens[t])
+        for i in 0..64 {
+            let bit: u64 = (h >> i) & 1
+            if bit == 1 {
+                counters[i] = counters[i] + 1
+            } else {
+                counters[i] = counters[i] - 1
+            }
+        }
+    }
+    let out: u64 = 0
+    for i in 0..64 {
+        if counters[i] > 0 {
+            out = out | (1u64 << i)
+        }
+    }
+    out
+}
+
+/// Number of differing bits between `a` and `b` (population count of XOR).
+pub fn hamming_distance(a: u64, b: u64) -> u64 {
+    let x: u64 = a ^ b
+    let count: u64 = 0
+    while x != 0 {
+        x = x & (x - 1)
+        count += 1
+    }
+    count
+}
+
+/// Returns true when `a` and `b` are within `max_distance` differing bits
+/// (`hamming_distance(a, b) <= max_distance`).
+pub fn is_near_duplicate(a: u64, b: u64, max_distance: u64) -> bool {
+    hamming_distance(a, b) <= max_distance
+}

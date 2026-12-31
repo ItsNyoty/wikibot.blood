@@ -1,0 +1,72 @@
+namespace wikibot.blood
+
+// Pure helpers for MediaWiki / RFC 3339 timestamps.
+// Validation and normalization delegate to `std.time`; the string helpers are
+// deterministic shape checks that do not consult a clock.
+
+/// Returns true when `value` parses as an RFC 3339 instant through
+/// `std.time.parse_rfc3339`. The input is used exactly as given: surrounding
+/// whitespace is not trimmed and makes the value invalid.
+pub fn rfc3339_valid(value: str) -> bool {
+    try {
+        let _: std.time.Timestamp = std.time.parse_rfc3339(value)?
+        true
+    } catch {
+        std.Malformed { .. } => false,
+    }
+}
+
+/// Parses `value` as RFC 3339 and formats the resulting instant in UTC with
+/// `std.time.format_rfc3339` (a trailing `Z`, trimmed fractional seconds, no
+/// fraction when the instant is on a whole second). Returns `None` when the
+/// input is malformed or outside the representable timestamp range.
+pub fn rfc3339_normalize(value: str) -> Option<str> {
+    let ts: std.time.Timestamp = try {
+        std.time.parse_rfc3339(value)?
+    } catch {
+        std.Malformed { .. } => return .None,
+    }
+    .Some(std.time.format_rfc3339(ts))
+}
+
+/// Returns the four-digit year at the start of an RFC 3339-like string.
+/// Requires at least five bytes, a `-` at index 4, ASCII digits in indices
+/// `0..4`, and a value that parses as `u64`. This is a pure shape helper: it
+/// does not check the month, day, time, timezone, or calendar validity.
+pub fn rfc3339_year(value: str) -> Option<u64> {
+    if value.len() < 5 { return .None }
+    if value.byte(4) != 45u8 { return .None }
+    for i in 0..4 {
+        let b: u8 = value.byte(i)
+        if b < 48u8 || b > 57u8 { return .None }
+    }
+    let year: u64 = try {
+        std.num.parse_u64(value[0..4]) ?
+    } catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow {} => return .None,
+    }
+    .Some(year)
+}
+
+/// Returns the `YYYY-MM-DD` prefix of an RFC 3339-like string when it has the
+/// valid shape: at least ten bytes, `-` at indices 4 and 7, and ASCII digits
+/// elsewhere in the first ten bytes. This is a pure shape helper: the date is
+/// not checked against the calendar (use `rfc3339_valid` for that).
+pub fn rfc3339_date(value: str) -> Option<str> {
+    if value.len() < 10 { return .None }
+    if value.byte(4) != 45u8 || value.byte(7) != 45u8 { return .None }
+    for i in 0..10 {
+        if i == 4 || i == 7 { continue }
+        let b: u8 = value.byte(i)
+        if b < 48u8 || b > 57u8 { return .None }
+    }
+    .Some(value[0..10].clone())
+}
+
+/// Returns true when `value` is a MediaWiki-style timestamp: a valid RFC 3339
+/// instant (`rfc3339_valid`) whose final byte is an uppercase `Z`. Offsets
+/// such as `+02:00`, a lowercase `z`, and surrounding whitespace are rejected.
+pub fn mediawiki_timestamp_valid(value: str) -> bool {
+    rfc3339_valid(value) && value.ends_with("Z")
+}

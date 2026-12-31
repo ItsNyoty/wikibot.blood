@@ -1,6 +1,6 @@
 ---
 name: wikibot-blood
-description: Build, change, test or debug a MediaWiki bot with wikibot.blood, the pywikibot-alike client framework for the Blood language. Use when a task touches `wikibot.page_content`, `wikibot.edit_page_with`, `wikibot.EditOptions`, `wikibot.page_info`, `wikibot.page_revisions`, `wikibot.diff_revisions`, `wikibot.search`, `wikibot.allpages`, `wikibot.recent_changes`, `wikibot.category_members`, `wikibot.delete_page`, `wikibot.move_page`, `wikibot.protect_page`, `wikibot.patrol_page`, `wikibot.purge_page`, `wikibot.user_details`, `wikibot.block_user`, `wikibot.watchlist`, `wikibot.parse_links`, `wikibot.parse_categories`, `wikibot.parse_templates`, `wikibot.parse_parameters`, `wikibot.parse_sections`, `wikibot.extract_section`, `wikibot.replace_section`, `wikibot.substitute`, `wikibot.cosmetic_changes`, `wikibot.line_diff`, `wikibot.file_info`, `wikibot.file_history`, `wikibot.file_url`, `wikibot.upload_from_url`, `wikibot.file_usage`, `wikibot.wd_labels`, `wikibot.wd_descriptions`, `wikibot.wd_aliases`, `wikibot.wd_sitelinks`, `wikibot.wd_set_label`, `wikibot.wd_set_description`, `wikibot.Label`, `wikibot.Description`, `wikibot.Alias`, `wikibot.Sitelink`, `wikibot.Wiki`, `wikibot.WikiError`, `wikibot.Wiki.Fake`, `wikibot.UserInfo`, `wikibot.UserDetails`, `wikibot.ProtectSpec`, `wikibot.Link`, `wikibot.Template`, `wikibot.Category`, `wikibot.Section`, `wikibot.Parameter`, `wikibot.DiffLine`, `wikibot.FileInfo`, `wikibot.FileRevision`, `wikibot.retry_delay_ms`, `wikibot.retry_plan`, `wikibot.is_retryable_status`, `wikibot.retry_after_seconds`, `wikibot.maxlag_ok`, `wikibot.WikiSite`, `wikibot.wikipedia`, `wikibot.wikidata`, `wikibot.commons`, `wikibot.metawiki`, `wikibot.api_base_from_page_url`, `wikibot.login_2fa`, `wikibot.new_cookie_jar`, `wikibot.token`, `wikibot.oauth1_header` or `wikibot.oauth2_header`.
+description: Build, change, test or debug a MediaWiki bot with wikibot.blood, the pywikibot-alike client framework for the Blood language. Use when a task touches `wikibot.page_content`, `wikibot.edit_page_with`, `wikibot.EditOptions`, `wikibot.page_info`, `wikibot.page_revisions`, `wikibot.diff_revisions`, `wikibot.search`, `wikibot.allpages`, `wikibot.recent_changes`, `wikibot.category_members`, `wikibot.delete_page`, `wikibot.move_page`, `wikibot.protect_page`, `wikibot.patrol_page`, `wikibot.purge_page`, `wikibot.user_details`, `wikibot.block_user`, `wikibot.watchlist`, `wikibot.parse_links`, `wikibot.parse_categories`, `wikibot.parse_templates`, `wikibot.parse_parameters`, `wikibot.parse_sections`, `wikibot.extract_section`, `wikibot.replace_section`, `wikibot.substitute`, `wikibot.cosmetic_changes`, `wikibot.line_diff`, `wikibot.file_info`, `wikibot.file_history`, `wikibot.file_url`, `wikibot.upload_from_url`, `wikibot.file_usage`, `wikibot.wd_labels`, `wikibot.wd_descriptions`, `wikibot.wd_aliases`, `wikibot.wd_sitelinks`, `wikibot.wd_set_label`, `wikibot.wd_set_description`, `wikibot.Label`, `wikibot.Description`, `wikibot.Alias`, `wikibot.Sitelink`, `wikibot.Wiki`, `wikibot.WikiError`, `wikibot.Wiki.Fake`, `wikibot.UserInfo`, `wikibot.UserDetails`, `wikibot.ProtectSpec`, `wikibot.Link`, `wikibot.Template`, `wikibot.Category`, `wikibot.Section`, `wikibot.Parameter`, `wikibot.DiffLine`, `wikibot.FileInfo`, `wikibot.FileRevision`, `wikibot.retry_delay_ms`, `wikibot.retry_plan`, `wikibot.is_retryable_status`, `wikibot.retry_after_seconds`, `wikibot.maxlag_ok`, `wikibot.WikiSite`, `wikibot.wikipedia`, `wikibot.wikidata`, `wikibot.commons`, `wikibot.metawiki`, `wikibot.api_base_from_page_url`, `wikibot.fnv1a64`, `wikibot.tokenize`, `wikibot.simhash64`, `wikibot.hamming_distance`, `wikibot.is_near_duplicate`, `wikibot.DumpPage`, `wikibot.xml_unescape`, `wikibot.parse_dump`, `wikibot.dump_titles`, `wikibot.rfc3339_valid`, `wikibot.rfc3339_normalize`, `wikibot.rfc3339_year`, `wikibot.rfc3339_date`, `wikibot.mediawiki_timestamp_valid`, `wikibot.index_title`, `wikibot.page_title`, `wikibot.is_proofread_page`, `wikibot.proofread_page_number`, `wikibot.proofread_index_of`, `wikibot.Sparql`, `wikibot.Sparql.Live`, `wikibot.Sparql.Fake`, `wikibot.sparql_select`, `wikibot.sparql_bindings`, `wikibot.SparqlResponse`, `wikibot.SparqlResults`, `wikibot.login_2fa`, `wikibot.new_cookie_jar`, `wikibot.token`, `wikibot.oauth1_header` or `wikibot.oauth2_header`.
 ---
 
 # wikibot.blood
@@ -17,7 +17,7 @@ blood test --engine vm                     # runs without a real wiki (native en
 blood lint                                 # style and naming
 ```
 
-Tests provide `Wiki.TestFake` / `wikibot.blood.Wiki.Fake` (an in-memory fake that returns canned MediaWiki JSON), so no network and no account are needed; the v0.3 list tests use their own fakes (`Wiki.QueryFake`, `Wiki.QueryEmptyRandomFake`, `Wiki.PropsFake`, `Wiki.FeedFake`, `Wiki.GraphFake`), `rest_tests.blood` defines `Wiki.TestFake`, `core_tests.blood` has no `Wiki` layer (pure model/decoder tests), and `v02_tests.blood` uses `Wiki.V02Fake`; the v0.4 tests add `Wiki.TokensFake` / `Wiki.TokensAnonFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthNoUserinfoFake` / `Wiki.AuthEmptyQueryFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), the pure `oauth_tests.blood`, and `service_tests.blood` (the default `Wiki.Fake` fixtures). The v0.5 tests add `Wiki.PageActionFake` / `Wiki.PageActionMoveCheckFake` (`page_actions_tests.blood`), `Wiki.UsersFake` / `Wiki.UsersStaleTokenFake` (`users_tests.blood`) and `Wiki.WatchFake` (`watchlist_tests.blood`). The v0.6 tests are pure string tests with no `Wiki` layer: `wikitext_tests.blood` (52 tests) and `wikitext_ops_tests.blood` (44 tests). The v0.7 tests use `Wiki.FilesFake` (`files_tests.blood`, 12 tests). The v0.8 tests use `Wiki.WikidataFake` (`wikidata_tests.blood`, 12 tests). The v0.9 tests are pure (no `Wiki` layer): `reliability_tests.blood` (26 tests) and `sites_tests.blood` (15 tests). Production provides `Wiki.Live` (real HTTP to the wiki API, environment-configured) or `Wiki.LiveAt` (explicit config, no env reads). At v0.9, `blood test --engine vm` picks 322 tests: all 322 pass.
+Tests provide `Wiki.TestFake` / `wikibot.blood.Wiki.Fake` (an in-memory fake that returns canned MediaWiki JSON), so no network and no account are needed; the v0.3 list tests use their own fakes (`Wiki.QueryFake`, `Wiki.QueryEmptyRandomFake`, `Wiki.PropsFake`, `Wiki.FeedFake`, `Wiki.GraphFake`), `rest_tests.blood` defines `Wiki.TestFake`, `core_tests.blood` has no `Wiki` layer (pure model/decoder tests), and `v02_tests.blood` uses `Wiki.V02Fake`; the v0.4 tests add `Wiki.TokensFake` / `Wiki.TokensAnonFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthNoUserinfoFake` / `Wiki.AuthEmptyQueryFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), the pure `oauth_tests.blood`, and `service_tests.blood` (the default `Wiki.Fake` fixtures). The v0.5 tests add `Wiki.PageActionFake` / `Wiki.PageActionMoveCheckFake` (`page_actions_tests.blood`), `Wiki.UsersFake` / `Wiki.UsersStaleTokenFake` (`users_tests.blood`) and `Wiki.WatchFake` (`watchlist_tests.blood`). The v0.6 tests are pure string tests with no `Wiki` layer: `wikitext_tests.blood` (52 tests) and `wikitext_ops_tests.blood` (44 tests). The v0.7 tests use `Wiki.FilesFake` (`files_tests.blood`, 12 tests). The v0.8 tests use `Wiki.WikidataFake` (`wikidata_tests.blood`, 12 tests). The v0.9 tests are pure (no `Wiki` layer): `reliability_tests.blood` (26 tests) and `sites_tests.blood` (15 tests). The v1.0 tests add pure offline suites with no `Wiki` layer or fake — `hashing_tests.blood` (22 tests), `dump_tests.blood` (17 tests), `timestamps_tests.blood` (13 tests) and `proofread_tests.blood` (9 tests) — plus `sparql_tests.blood` (6 tests), which provides `Wiki.SparqlTestFake` (a canned `Sparql` layer, no network). Production provides `Wiki.Live` (real HTTP to the wiki API, environment-configured) or `Wiki.LiveAt` (explicit config, no env reads). At v1.0, `blood test --engine vm` picks 389 tests: all 389 pass.
 
 ## A new bot
 
@@ -30,7 +30,7 @@ Package {
     deps: [
         Dep {
             name: "wikibot.blood"
-            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.9.0", path: "wikibot" }
+            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v1.0.0", path: "wikibot" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
@@ -44,7 +44,7 @@ Package {
 }
 ```
 
-Keep `toolchain`: another Blood may refuse this version of the library. Point the client at another wiki with the `WIKI_API_BASE` environment variable (defaults to English Wikipedia). `Wiki.Live` sends `User-Agent: wikibot.blood/0.9.0 (https://github.com/ItsNyoty/wikibot.blood)`; override it with `WIKI_USER_AGENT` (name, version and contact, as Wikimedia's User-Agent policy asks). `Wiki.Live` treats exported-but-empty `WIKI_API_BASE`, `WIKI_USER_AGENT` and `WIKI_ACCESS_TOKEN` as unset, so `WIKI_ACCESS_TOKEN=` does not break requests. For explicit configuration without env reads, provide `wikibot.blood.Wiki.LiveAt(api_base, user_agent, bearer: Option<str>)` — it needs only `http.Client` (no `std.sys.Env`) and sends `Authorization: Bearer <bearer>` when `bearer` is `.Some(token)`.
+Keep `toolchain`: another Blood may refuse this version of the library. Point the client at another wiki with the `WIKI_API_BASE` environment variable (defaults to English Wikipedia). `Wiki.Live` sends `User-Agent: wikibot.blood/1.0.0 (https://github.com/ItsNyoty/wikibot.blood)`; override it with `WIKI_USER_AGENT` (name, version and contact, as Wikimedia's User-Agent policy asks). `Wiki.Live` treats exported-but-empty `WIKI_API_BASE`, `WIKI_USER_AGENT` and `WIKI_ACCESS_TOKEN` as unset, so `WIKI_ACCESS_TOKEN=` does not break requests. For explicit configuration without env reads, provide `wikibot.blood.Wiki.LiveAt(api_base, user_agent, bearer: Option<str>)` — it needs only `http.Client` (no `std.sys.Env`) and sends `Authorization: Bearer <bearer>` when `bearer` is `.Some(token)`.
 
 Blood has no imports, so in your own package every library item is prefixed with the package name: `wikibot.blood.page_content(...)`, `wikibot.blood.EditOptions.new()`, `wikibot.blood.Wiki.Live` / `wikibot.blood.Wiki.LiveAt` / `wikibot.blood.Wiki.Fake`, `wikibot.blood.WikiError`. The examples below already use that form Prose sometimes uses the short name (`Wiki.Live`, `WikiError`) for readability; in code always write the `wikibot.blood.` prefix.
 
@@ -425,7 +425,7 @@ provide { wikibot.blood.Wiki.LiveAt("https://www.wikidata.org/w/api.php", "mybot
 - **Reads** (`GET action=wbgetentities`): `props=labels`, `props=descriptions`, `props=aliases` (flattened across languages), `props=sitelinks` (`site` falls back to the map key). A missing entity returns an empty `Vec`.
 - **Writes** (`POST action=wbeditentity` with a CSRF token): `wd_set_label` sends `data` JSON `{"labels":{"<lang>":{"language":"<lang>","value":"<value>"}}}`; `wd_set_description` sends the same with `"descriptions"`. Values are JSON-encoded. Empty `lang` fails `WikiError.ApiError { code: "bad-lang", .. }`; a response without an `entity` fails `WikiError.ApiError { code: "no-entity", .. }`. Both return `true` on success.
 
-**Not yet implemented (planned):** claims add/remove/change, qualifiers, references, ranks, SPARQL queries, and Lexeme/Form/Sense.
+**Not yet implemented (planned):** claims add/remove/change, qualifiers, references, ranks, and Lexeme/Form/Sense. (SPARQL SELECT queries ship in v1.0 — see the next section.)
 
 ## Reliability & scale (v0.9)
 
@@ -493,6 +493,144 @@ provide { wikibot.blood.Wiki.LiveAt(site.api_base, "mybot/1.0 (me@example.org)",
 ```
 
 **Not yet implemented (planned):** wiring retries/backoff/`maxlag` into `Wiki.Live`, throttling/rate limiting, user-config-style configuration + logging, and a richer error taxonomy (`SpamblacklistError`, `CaptchaError`, readonly, rate limit).
+
+## v1.0 polish
+
+v1.0 adds pure offline helpers in `hashing.blood`, `dump.blood`, `timestamps.blood` and `proofread.blood`, plus a `Sparql` effect service in `sparql.blood`. The four helper modules are plain deterministic functions: **no `Wiki` service, no `needs`, no `fails`, no `provide`**. SPARQL is the one v1.0 module with an effect service (`Sparql`) and does not use `Wiki`.
+
+### Hashing & simhash (`hashing.blood`, pure)
+
+| You want to... | Write | Returns |
+|---|---|---|
+| 64-bit FNV-1a hash | `wikibot.blood.fnv1a64(text)` | `u64` |
+| Whitespace tokens | `wikibot.blood.tokenize(text)` | `Vec<str>` |
+| 64-bit SimHash | `wikibot.blood.simhash64(text)` | `u64` |
+| Differing bits between hashes | `wikibot.blood.hamming_distance(a, b)` | `u64` |
+| Near-duplicate check | `wikibot.blood.is_near_duplicate(a, b, max_distance)` | `bool` |
+
+- `fnv1a64(text)` — FNV-1a 64 over UTF-8 bytes (offset basis `14695981039346656037`, prime `1099511628211`, wrapping). `fnv1a64("hello") == 11831194018420276491` (`0xa430d84680aabd0b`); `fnv1a64("") == 14695981039346656037`.
+- `tokenize(text)` — splits on ASCII space/tab/newline/CR runs, collapses runs, preserves case; empty/whitespace-only → empty `Vec`.
+- `simhash64(text)` — `tokenize` then `fnv1a64` each token; per bit position add `+1` when the token bit is set and `-1` when clear; output bit `i` is 1 when counter `i > 0`. Empty/whitespace-only → `0`; a single token → `fnv1a64(token)`; duplicate tokens count separately (weight ±1 each).
+- `hamming_distance(a, b)` — population count of `a ^ b` (0..=64). `is_near_duplicate(a, b, max_distance)` — `hamming_distance(a, b) <= max_distance`.
+
+```rust
+let h = wikibot.blood.fnv1a64("hello")                  // 11831194018420276491
+let tokens = wikibot.blood.tokenize("the quick  fox")   // ["the", "quick", "fox"]
+let a = wikibot.blood.simhash64("the quick brown fox jumps over the lazy dog")
+let b = wikibot.blood.simhash64("the quick brown fox jumps over the sleepy dog")
+let distance = wikibot.blood.hamming_distance(a, b)
+let duplicate = wikibot.blood.is_near_duplicate(a, b, 16)
+```
+
+### Dump reading (`dump.blood`, pure)
+
+Lightweight MediaWiki XML dump page extractor — a small scanner, **not** a full XML parser.
+
+| You want to... | Write | Returns |
+|---|---|---|
+| Pages from an XML dump | `wikibot.blood.parse_dump(xml)` | `Vec<wikibot.blood.DumpPage>` |
+| Titles of all pages | `wikibot.blood.dump_titles(xml)` | `Vec<str>` |
+| Decode basic XML entities | `wikibot.blood.xml_unescape(text)` | `str` |
+| Empty `DumpPage` placeholder | `wikibot.blood.DumpPage.new()` | `wikibot.blood.DumpPage` |
+
+- `wikibot.blood.DumpPage` is `{ pageid: u64, ns: u64, title: str, text: str }` (derives `std.Json`, `std.Eq`; `DumpPage.new()` gives zero/empty fields).
+- `parse_dump(xml)` — scans `<page> ... </page>` blocks in dump order (opening tag attributes accepted); missing numeric fields default to `0`, missing title/text to `""`; the first `<id>` in a page block is `pageid`; self-closing `<text ... />` yields `""`. `dump_titles(xml)` returns the decoded titles in order.
+- `xml_unescape(text)` — single-pass decode of `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#039;`, `&amp;` (`&amp;lt;` → `&lt;`, not `<`); unknown entities and hex numeric references stay as-is.
+- **Limitations:** not full XML — nested/commented `<page>` tags are not understood; content outside `<page>` blocks (including `<siteinfo>`) is ignored; tag names are matched case-sensitively and literally; markup inside `<text>` that looks like `</text>` ends the text early; an unclosed `<page>` is skipped and scanning stops there; basic entities only.
+
+```rust
+let xml = "<page><title>A &amp; B</title><ns>0</ns><id>42</id><text>Hello &lt;world&gt;</text></page>"
+let pages = wikibot.blood.parse_dump(xml)          // [DumpPage { pageid: 42, ns: 0, title: "A & B", text: "Hello <world>" }]
+let titles = wikibot.blood.dump_titles(xml)        // ["A & B"]
+let decoded = wikibot.blood.xml_unescape("&quot;hi&quot;")  // "\"hi\""
+```
+
+### Timestamps (`timestamps.blood`, pure)
+
+| You want to... | Write | Returns |
+|---|---|---|
+| Valid RFC 3339 instant? | `wikibot.blood.rfc3339_valid(value)` | `bool` |
+| Normalize to UTC RFC 3339 | `wikibot.blood.rfc3339_normalize(value)` | `Option<str>` |
+| Leading four-digit year | `wikibot.blood.rfc3339_year(value)` | `Option<u64>` |
+| `YYYY-MM-DD` prefix | `wikibot.blood.rfc3339_date(value)` | `Option<str>` |
+| MediaWiki UTC timestamp? | `wikibot.blood.mediawiki_timestamp_valid(value)` | `bool` |
+
+- `rfc3339_valid(value)` — delegates to `std.time.parse_rfc3339`; **no trimming** (surrounding whitespace makes it invalid).
+- `rfc3339_normalize(value)` — parses and formats in UTC (`Z`), converting offsets and trimming fractional seconds (`2024-01-01T02:00:00+02:00` → `.Some("2024-01-01T00:00:00Z")`, `.500Z` → `.5Z`); malformed/out-of-range → `.None`.
+- `rfc3339_year(value)` — first four ASCII digits followed by `-`; `rfc3339_date(value)` — first ten bytes with `YYYY-MM-DD` shape. Both are **shape-only**, not calendar validation (`rfc3339_date("2024-99-99T00:00:00Z")` → `.Some("2024-99-99")`); use `rfc3339_valid` to check reality.
+- `mediawiki_timestamp_valid(value)` — `rfc3339_valid(value) && value.ends_with("Z")`; offsets, lowercase `z`, and trailing whitespace are rejected.
+
+```rust
+let ok = wikibot.blood.rfc3339_valid("2024-06-15T12:30:45+02:00")             // true
+let utc = wikibot.blood.rfc3339_normalize("2024-06-15T12:30:45+02:00")         // .Some("2024-06-15T10:30:45Z")
+let year = wikibot.blood.rfc3339_year("2024-06-15T12:30:45Z")                  // .Some(2024)
+let date = wikibot.blood.rfc3339_date("2024-06-15T12:30:45Z")                  // .Some("2024-06-15")
+let mw = wikibot.blood.mediawiki_timestamp_valid("2024-06-15T12:30:45Z")       // true
+let bad = wikibot.blood.mediawiki_timestamp_valid("2024-06-15T12:30:45+02:00") // false
+```
+
+### ProofreadPage (`proofread.blood`, pure, Wikisource)
+
+Title-string helpers for the Wikisource ProofreadPage extension; no wiki or service needed.
+
+| You want to... | Write | Returns |
+|---|---|---|
+| Index page title | `wikibot.blood.index_title(index)` | `str` (`"Index:<index>"`) |
+| Page title | `wikibot.blood.page_title(index, page)` | `str` (`"Page:<index>/<page>"`) |
+| Looks like a ProofreadPage page? | `wikibot.blood.is_proofread_page(title)` | `bool` |
+| Page number from title | `wikibot.blood.proofread_page_number(title)` | `Option<u64>` |
+| Index name from title | `wikibot.blood.proofread_index_of(title)` | `Option<str>` |
+
+- `index_title("Example.djvu")` → `"Index:Example.djvu"`; `page_title("Example.djvu", 5)` → `"Page:Example.djvu/5"`.
+- `is_proofread_page(title)` — exact `"Page:"` prefix and a `"/"` after it (`"Index:Example.djvu"` is false).
+- `proofread_page_number(title)` — after `"Page:"`, the bytes after the **last** `"/"` must be a non-empty unsigned decimal `u64` (`"Page:Example.djvu/05"` → `.Some(5)`; `"Page:Example.djvu/abc"` / `"-1"` → `.None`).
+- `proofread_index_of(title)` — text between `"Page:"` and the **last** `"/"`; `.None` for non-`Page:` titles, no slash, or empty index; the suffix need not be numeric (`"Page:Example.djvu/not-a-number"` → `.Some("Example.djvu")`; `"Page:Foo/Bar/7"` → `.Some("Foo/Bar")`).
+
+```rust
+let title = wikibot.blood.page_title("Example.djvu", 5)      // "Page:Example.djvu/5"
+let index = wikibot.blood.index_title("Example.djvu")        // "Index:Example.djvu"
+let is_page = wikibot.blood.is_proofread_page(title)         // true
+let number = wikibot.blood.proofread_page_number(title)      // .Some(5)
+let book = wikibot.blood.proofread_index_of(title)           // .Some("Example.djvu")
+```
+
+### SPARQL (`sparql.blood`)
+
+A `Sparql` effect service (separate from `Wiki`), a live HTTP layer, an empty fake layer, and SELECT/JSON helpers:
+
+```rust
+service Sparql default Sparql.Live {
+    fn query(query: str) -> str fails { WikiError };
+}
+```
+
+| You want to... | Write | Returns |
+|---|---|---|
+| Run a SELECT query and get rows | `wikibot.blood.sparql_select(query)` | `Vec<Map<str, str>>` |
+| Decode SPARQL JSON results | `wikibot.blood.sparql_bindings(json)` | `Vec<Map<str, str>>` |
+| Raw JSON body via the service | `wikibot.blood.Sparql.query(query)` | `str` (JSON) |
+
+- `sparql_select(query) -> Vec<Map<str, str>>` — `needs { Sparql } fails { WikiError, std.json.Bad }`; calls `Sparql.query(query)` and decodes with `sparql_bindings`.
+- `sparql_bindings(json) -> Vec<Map<str, str>>` — `fails { std.json.Bad }` only. Maps each variable name to its binding's `value` string; a binding without a string `value` maps to `""`. Missing `results`/`bindings` → empty `Vec`; malformed JSON → `std.json.Bad`.
+- `wikibot.blood.SparqlResponse` (`results: Option<SparqlResults>`) and `wikibot.blood.SparqlResults` (`bindings: Option<Vec<Map<str, std.json.Value>>>`) are the public decode structs (`@derive(std.Json)`).
+- `layer Sparql.Live(move endpoint: str): Sparql needs { http.Client } fails { WikiError }` — `GET ${endpoint}?query=<percent-encoded>&format=json` with `Accept: application/sparql-results+json` and `User-Agent: DEFAULT_USER_AGENT` (`wikibot.blood/1.0.0 (https://github.com/ItsNyoty/wikibot.blood)`). Non-2xx/transport/read errors fail `WikiError.HttpError { status, body }`; bad headers fail `ApiError { code: "bad-header", .. }`.
+- `layer Sparql.Fake` — fails `WikiError.ApiError { code: "no-fixture", info: "no SPARQL fixture for $query" }`. Tests define their own `layer ... : Sparql` returning canned JSON (see `sparql_tests.blood`, `Wiki.SparqlTestFake`).
+
+`Sparql.Live` needs `http.Client`, so provide an HTTP client and a TLS backend. `http.Client.Host` bundles the host, DNS lookup, tasks and `http.Client.Live` layers; `tls.Unaudited` is the pure-Blood TLS backend (unaudited, not for production), or use `tls.awslc.Sys, tls.awslc.Live` from package `tls.awslc`:
+
+```rust
+provide { http.Client.Host, tls.Unaudited, wikibot.blood.Sparql.Live("https://query.wikidata.org/sparql") } {
+    let rows = wikibot.blood.sparql_select("SELECT ?item WHERE { ?item wdt:P31 wd:Q5 } LIMIT 5") ?
+    for row in rows {
+        let item = row.lookup("item") ?? ""
+        std.sys.Stdio.eprintln(item)?
+    }
+}
+```
+
+`Sparql.Live` is GET-only and does not read `WIKI_API_BASE` / `WIKI_USER_AGENT`. Tests need no network: define your own `Sparql` layer (or provide `wikibot.blood.Sparql.Fake`, which always fails `no-fixture`).
+
+**Not yet implemented (planned):** POST queries / updates, SPARQL `head` metadata helpers, and automatic retries for endpoint rate limits.
 
 ## Logging in
 
@@ -682,8 +820,11 @@ match wikibot.blood.page_content("No such page xyzzy") {
 | `wikibot.blood.Alias` | `lang`, `value` (one Wikidata alias from `wd_aliases`; derives `std.Json`, `std.Eq`; has `Alias.new()`) |
 | `wikibot.blood.Sitelink` | `site`, `title` (one Wikidata sitelink from `wd_sitelinks`; derives `std.Json`, `std.Eq`; has `Sitelink.new()`) |
 | `wikibot.blood.WikiSite` | `name`, `api_base` (from `sites.blood`: `wikipedia`, `wikidata`, `commons`, `metawiki`; derives `std.Json`, `std.Eq`; has `WikiSite.new()`) |
+| `wikibot.blood.DumpPage` | `pageid: u64`, `ns: u64`, `title: str`, `text: str` (one page from `parse_dump`; derives `std.Json`, `std.Eq`; has `DumpPage.new()`) |
+| `wikibot.blood.SparqlResponse` | `results: Option<SparqlResults>` (top-level SPARQL JSON results shape; derives `std.Json`; no `.new()`) |
+| `wikibot.blood.SparqlResults` | `bindings: Option<Vec<Map<str, std.json.Value>>>` (SPARQL `results` block; derives `std.Json`; no `.new()`) |
 
-Models derive `@derive(std.Json, std.Eq)`, so you can decode API responses yourself with `std.json.decode`. Exceptions: `EditOptions`, `ProtectSpec` and `OAuth1Credentials` derive only `std.Eq` (they are plain structs built as literals or with `EditOptions.new()`). Every model has an `.new()` placeholder constructor except `SearchResult`, `SearchSuggestion`, `PageProp`, `LangLink`, `ExtLink`, `Coordinate`, `RecentChange`, `NewPage`, `LogEvent`, `Contribution` and `DiffLine`. Models with `.new()`: `UserInfo`, `FileInfo`, `FileRevision`, `Page`, `PageContent`, `Revision`, `User`, `SiteInfo`, `EditToken`, `EditOptions`, `PageInfo`, `EditOutcome`, `WikiSite`, `UserDetails`, `Label`, `Description`, `Alias`, `Sitelink`, `Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`. The v0.6 wikitext models (`Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`, `DiffLine`) are pure data structs. The v0.7 file models (`wikibot.blood.FileInfo`, `wikibot.blood.FileRevision`) are data structs with `.new()`, `std.Json` and `std.Eq`. The v0.8 Wikidata models (`wikibot.blood.Label`, `wikibot.blood.Description`, `wikibot.blood.Alias`, `wikibot.blood.Sitelink`) are data structs with `.new()`, `std.Json` and `std.Eq`. The v0.9 `wikibot.blood.WikiSite` model (`sites.blood`) is a data struct with `WikiSite.new()`, `std.Json` and `std.Eq`. `Page` is a plain data model only; the action functions take page titles as strings.
+Models derive `@derive(std.Json, std.Eq)`, so you can decode API responses yourself with `std.json.decode`. Exceptions: `EditOptions`, `ProtectSpec` and `OAuth1Credentials` derive only `std.Eq` (they are plain structs built as literals or with `EditOptions.new()`); `SparqlResponse` and `SparqlResults` derive only `std.Json`. Every model has an `.new()` placeholder constructor except `SearchResult`, `SearchSuggestion`, `PageProp`, `LangLink`, `ExtLink`, `Coordinate`, `RecentChange`, `NewPage`, `LogEvent`, `Contribution`, `DiffLine`, `SparqlResponse` and `SparqlResults`. Models with `.new()`: `UserInfo`, `FileInfo`, `FileRevision`, `Page`, `PageContent`, `Revision`, `User`, `SiteInfo`, `EditToken`, `EditOptions`, `PageInfo`, `EditOutcome`, `WikiSite`, `DumpPage`, `UserDetails`, `Label`, `Description`, `Alias`, `Sitelink`, `Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`. The v0.6 wikitext models (`Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`, `DiffLine`) are pure data structs. The v0.7 file models (`wikibot.blood.FileInfo`, `wikibot.blood.FileRevision`) are data structs with `.new()`, `std.Json` and `std.Eq`. The v0.8 Wikidata models (`wikibot.blood.Label`, `wikibot.blood.Description`, `wikibot.blood.Alias`, `wikibot.blood.Sitelink`) are data structs with `.new()`, `std.Json` and `std.Eq`. The v0.9 `wikibot.blood.WikiSite` model (`sites.blood`) is a data struct with `WikiSite.new()`, `std.Json` and `std.Eq`. The v1.0 `wikibot.blood.DumpPage` model (`dump.blood`) is a data struct with `DumpPage.new()`, `std.Json` and `std.Eq`; `wikibot.blood.SparqlResponse` and `wikibot.blood.SparqlResults` (`sparql.blood`) derive `std.Json` only. `Page` is a plain data model only; the action functions take page titles as strings.
 
 High-level actions are title-string functions. Lower-level decode targets such as `ApiPage`, `ApiCompare`, `CompareData` and `EditResult` are public too, as are `api_error_of`, `ApiErrorObject` and `ApiErrorEnvelope` if you need to inspect a raw response body yourself.
 
@@ -717,7 +858,7 @@ test "page_content reads wikitext" {
 }
 ```
 
-`Wiki.Fake` fixtures: `meta=userinfo` returns the anonymous default (`id: 0`, `name: "127.0.0.1"`, `anon: true`, `groups: ["*"]`); tokens are `login` → `test-login-token`, `csrf` → `test-csrf-token`, `patrol` → `test-patrol-token`, `watch` → `test-watch-token`, `rollback` → `test-rollback-token`; unknown token types return an empty token map (so `token(kind)` fails with `InvalidToken`); `request_post("login", ...)` answers PASS / FAIL / UI based on `lgname` for the existing login fixtures; `edit` returns a success outcome. For custom fixtures (errors, `badtoken`, edit conflicts, missing `userinfo`, `clientlogin` statuses, moderation actions) define your own layer as shown in `rest_tests.blood` (`Wiki.TestFake`), `v02_tests.blood` (`Wiki.V02Fake`), `tokens_tests.blood` (`Wiki.TokensFake`, `Wiki.TokensAnonFake`), `auth_tests.blood` (`Wiki.AuthUserFake`, `Wiki.AuthAnonFake`, `Wiki.AuthBlockedFake`, `Wiki.AuthNoUserinfoFake`, `Wiki.AuthEmptyQueryFake`, `Wiki.AuthLoginFake`), `page_actions_tests.blood` (`Wiki.PageActionFake`, `Wiki.PageActionMoveCheckFake`), `users_tests.blood` (`Wiki.UsersFake`, `Wiki.UsersStaleTokenFake`) and `watchlist_tests.blood` (`Wiki.WatchFake`). `service_tests.blood` has no custom layer — it exercises the default `Wiki.Fake`; `core_tests.blood` has no `Wiki` layer at all (pure model/decoder tests). The v0.6 wikitext tests (`wikitext_tests.blood` 52 tests, `wikitext_ops_tests.blood` 44 tests) are pure — no `Wiki.Fake` / `provide` needed at all. The v0.7 file tests (`files_tests.blood`, 12 tests) use `Wiki.FilesFake`, which serves canned `imageinfo`, `imageusage` and `upload` responses (including `iicontinue` continuation, missing files, `Warning` upload results and error mapping). The v0.8 Wikidata tests (`wikidata_tests.blood`, 12 tests) use `Wiki.WikidataFake`, which answers `wbgetentities` by entity id and props, checks the CSRF token and exact `data` payload on `wbeditentity` POSTs, and covers missing entities, `bad-lang` / `no-entity` errors and API error mapping. The v0.9 reliability and sites tests (`reliability_tests.blood` 26 tests, `sites_tests.blood` 15 tests) are pure — no `Wiki.Fake` / `provide` needed. All 322 tests pass under `blood test --engine vm`; `page_content` also works there now (the earlier two VM failures were a malformed fake fixture and were fixed).
+`Wiki.Fake` fixtures: `meta=userinfo` returns the anonymous default (`id: 0`, `name: "127.0.0.1"`, `anon: true`, `groups: ["*"]`); tokens are `login` → `test-login-token`, `csrf` → `test-csrf-token`, `patrol` → `test-patrol-token`, `watch` → `test-watch-token`, `rollback` → `test-rollback-token`; unknown token types return an empty token map (so `token(kind)` fails with `InvalidToken`); `request_post("login", ...)` answers PASS / FAIL / UI based on `lgname` for the existing login fixtures; `edit` returns a success outcome. For custom fixtures (errors, `badtoken`, edit conflicts, missing `userinfo`, `clientlogin` statuses, moderation actions) define your own layer as shown in `rest_tests.blood` (`Wiki.TestFake`), `v02_tests.blood` (`Wiki.V02Fake`), `tokens_tests.blood` (`Wiki.TokensFake`, `Wiki.TokensAnonFake`), `auth_tests.blood` (`Wiki.AuthUserFake`, `Wiki.AuthAnonFake`, `Wiki.AuthBlockedFake`, `Wiki.AuthNoUserinfoFake`, `Wiki.AuthEmptyQueryFake`, `Wiki.AuthLoginFake`), `page_actions_tests.blood` (`Wiki.PageActionFake`, `Wiki.PageActionMoveCheckFake`), `users_tests.blood` (`Wiki.UsersFake`, `Wiki.UsersStaleTokenFake`) and `watchlist_tests.blood` (`Wiki.WatchFake`). `service_tests.blood` has no custom layer — it exercises the default `Wiki.Fake`; `core_tests.blood` has no `Wiki` layer at all (pure model/decoder tests). The v0.6 wikitext tests (`wikitext_tests.blood` 52 tests, `wikitext_ops_tests.blood` 44 tests) are pure — no `Wiki.Fake` / `provide` needed at all. The v0.7 file tests (`files_tests.blood`, 12 tests) use `Wiki.FilesFake`, which serves canned `imageinfo`, `imageusage` and `upload` responses (including `iicontinue` continuation, missing files, `Warning` upload results and error mapping). The v0.8 Wikidata tests (`wikidata_tests.blood`, 12 tests) use `Wiki.WikidataFake`, which answers `wbgetentities` by entity id and props, checks the CSRF token and exact `data` payload on `wbeditentity` POSTs, and covers missing entities, `bad-lang` / `no-entity` errors and API error mapping. The v0.9 reliability and sites tests (`reliability_tests.blood` 26 tests, `sites_tests.blood` 15 tests) are pure — no `Wiki.Fake` / `provide` needed. The v1.0 tests add pure offline suites — `hashing_tests.blood` (22 tests), `dump_tests.blood` (17 tests), `timestamps_tests.blood` (13 tests) and `proofread_tests.blood` (9 tests) with no `Wiki` layer or fake — plus `sparql_tests.blood` (6 tests), which defines `Wiki.SparqlTestFake` (a canned `Sparql` layer returning bindings, empty results, missing-value rows and a `bad-query` error; no network). All 389 tests pass under `blood test --engine vm`; `page_content` also works there now (the earlier two VM failures were a malformed fake fixture and were fixed).
 
 ## What the compiler means
 
@@ -735,7 +876,9 @@ test "page_content reads wikitext" {
 | `std.sys.IoError` is not handled (from `new_cookie_jar`) | add `std.sys.IoError` to the function's `fails` row and use `?` after `wikibot.blood.new_cookie_jar()` |
 | `this call needs wikibot.blood.Wiki` on `parse_links` / `parse_templates` / `parse_sections` / `extract_section` / `replace_section` / `substitute` / `cosmetic_changes` / `line_diff` | those v0.6 helpers are pure (no `needs`, no `fails`); call them directly without `provide { Wiki.Live }` and without `?` |
 | `extract_section` result used as `str` | it returns `Option<str>`: `let body = wikibot.blood.extract_section(text, heading) ?? ""` or `match` on `.Some(b)` / `.None` |
-| `Section.new()` / `Link.new()` etc. not found | the six scanner models (`Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`) have `.new()`; `DiffLine` has none — build `wikibot.blood.DiffLine { kind: "same", text: "..." }` as a literal if you need one |
+| `Section.new()` / `Link.new()` etc. not found | the six scanner models (`Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`) have `.new()`; `DiffLine`, `SparqlResponse` and `SparqlResults` have none — build `wikibot.blood.DiffLine { kind: "same", text: "..." }` as a literal if you need one |
+| `this call needs wikibot.blood.Sparql` on `sparql_select` | provide a `Sparql` layer: `wikibot.blood.Sparql.Live("https://query.wikidata.org/sparql")` with `http.Client.Host` + a TLS backend (`tls.Unaudited`, or `tls.awslc.Sys, tls.awslc.Live`) in production, or your own `layer ... : Sparql` / `wikibot.blood.Sparql.Fake` in tests |
+| `sparql_bindings` / `sparql_select` fails `std.json.Bad` | add `std.json.Bad` to the `fails` row (or handle invalid SPARQL JSON) |
 
 Names from pywikibot that don't exist here:
 
@@ -779,6 +922,7 @@ Note the API shape difference: pywikibot mutates a `Page` object (`page.text = .
 - v0.5 moderation helpers are ordinary `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }` functions: `delete_page`, `undelete_page`, `move_page(title, new_title, reason, redirect)`, `rename`, `protect_page(title, reason, ProtectSpec { protections, expiry })`, `unprotect_page`, `patrol_page(revid)`, `purge_page(title)`, `user_details(name)`, `user_groups(name)`, `block_user(user, reason, expiry, anon_only)`, `unblock_user(user, reason)`, `watch_page(title)`, `unwatch_page(title)`, `watchlist(limit)`. `ProtectSpec` is built as a struct literal (no `.new()`); `UserDetails` has `UserDetails.new()`. `move_page` sends `noredirect=1` only when `redirect` is `false`; `block_user` sends `anononly=1` only when `anon_only` is `true`; `user_details` fails `ApiError { code: "no-user" }` when the response has no user. `watchlist(limit)` follows continuation and makes no request for `limit == 0`.
 - v0.6 wikitext helpers are **pure** (`wikitext.blood`, `wikitext_ops.blood`): no `Wiki` service, no `needs`, no `fails`, no `provide`. `parse_templates` returns only top-level templates (nested ones stay verbatim in parameter values; positional params are named `"1"`, `"2"`, …); `parse_links` skips `Category:` / `File:` / `Image:`; `parse_sections` emits a level-0 intro section only when non-empty. `extract_section` returns `Option<str>` (`.None` when missing) and `replace_section` appends a new `== heading ==` section when absent. `substitute` leaves unknown parameters without a default untouched and the first matching key wins. `cosmetic_changes` trims trailing whitespace, normalizes `==Title==` → `== Title ==`, collapses 3+ newlines to 2 and ends with exactly one newline. `line_diff` returns `Vec<DiffLine>` with `kind` `"same"` / `"del"` / `"add"` (deletion before addition) and ignores a trailing newline. These are simple scanners — no comment / `<nowiki>` / `<pre>` / `<ref>` handling.
 - v0.7 file helpers (`files.blood`) are ordinary `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }` functions: `file_info(title)`, `file_history(title, limit)`, `file_url(title)`, `upload_from_url(filename, source_url, comment, ignore_warnings)`, `file_usage(file, limit)`. `file_info` returns `exists = false` with default fields for a missing file and does not fail; `file_url` returns `""` for a missing file; `file_history` follows `iicontinue`, caps at 200 rounds and makes no request for `limit == 0` (`iilimit=50` per request). `upload_from_url` sends `ignorewarnings=1` only when `ignore_warnings` is `true`, returns the filename on `Success`, and fails `ApiError { code: "upload-failed", info: <result> }` for any other result (e.g. `Warning`) or `ApiError { code: "no-upload-result", .. }` when the response has no `upload` object. `file_usage` is the Commons alias for `image_usage`. Chunked upload, stash and rotate are not implemented yet.
-- v0.8 Wikidata helpers (`wikidata.blood`) are ordinary `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }` functions: `wd_labels(id)`, `wd_descriptions(id)`, `wd_aliases(id)`, `wd_sitelinks(id)`, `wd_set_label(id, lang, value)`, `wd_set_description(id, lang, value)`. Point the layer at Wikidata with `Wiki.LiveAt("https://www.wikidata.org/w/api.php", ua, token)` or `WIKI_API_BASE`. Reads use `action=wbgetentities` and a missing entity returns an empty `Vec`; aliases are flattened across languages; `wd_sitelinks` falls back to the map key for `site`. Writes use `action=wbeditentity` with a CSRF token and JSON-encoded `data`; empty `lang` fails `ApiError { code: "bad-lang" }` and a response without `entity` fails `ApiError { code: "no-entity" }`. Claims, qualifiers, references, ranks, SPARQL and Lexeme/Form/Sense are not implemented yet.
+- v0.8 Wikidata helpers (`wikidata.blood`) are ordinary `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }` functions: `wd_labels(id)`, `wd_descriptions(id)`, `wd_aliases(id)`, `wd_sitelinks(id)`, `wd_set_label(id, lang, value)`, `wd_set_description(id, lang, value)`. Point the layer at Wikidata with `Wiki.LiveAt("https://www.wikidata.org/w/api.php", ua, token)` or `WIKI_API_BASE`. Reads use `action=wbgetentities` and a missing entity returns an empty `Vec`; aliases are flattened across languages; `wd_sitelinks` falls back to the map key for `site`. Writes use `action=wbeditentity` with a CSRF token and JSON-encoded `data`; empty `lang` fails `ApiError { code: "bad-lang" }` and a response without `entity` fails `ApiError { code: "no-entity" }`. Claims, qualifiers, references, ranks and Lexeme/Form/Sense are not implemented yet; SPARQL SELECT queries ship in v1.0 (`sparql.blood`).
 - v0.9 helpers are **pure** (`reliability.blood`, `sites.blood`): no `Wiki` service, no `needs`, no `fails`. `retry_delay_ms(attempt, base_ms, max_ms)` is `min(max_ms, base_ms * 2^(attempt - 1))` (attempt 0 = 1, saturating); `retry_plan(attempts, base_ms, max_ms)` returns the delays for attempts `1..=attempts`; `is_retryable_status` is true only for 408/429/500/502/503/504; `retry_after_seconds` accepts integer seconds only (HTTP-date/empty/invalid → `.None`); `maxlag_ok(lag, maxlag)` is `lag <= maxlag`. `WikiSite { name, api_base }` + `WikiSite.new()`, `wikipedia(lang)`, `wikidata()`, `commons()`, `metawiki()`, and `api_base_from_page_url(url)` (returns `/w/api.php` for a page URL, strips queries from existing API URLs, returns schemeless input trimmed). Use a site with `Wiki.LiveAt(site.api_base, user_agent, token)`. Retries/backoff/maxlag are **not** wired into `Wiki.Live` yet; throttling, config/logging and the richer error taxonomy are still planned.
+- v1.0 helpers in `hashing.blood`, `dump.blood`, `timestamps.blood` and `proofread.blood` are **pure** (`needs` no service, `fails` nothing): `fnv1a64(text)`, `tokenize(text)`, `simhash64(text)`, `hamming_distance(a, b)`, `is_near_duplicate(a, b, max_distance)`, `xml_unescape(text)`, `parse_dump(xml)`, `dump_titles(xml)`, `rfc3339_valid(value)`, `rfc3339_normalize(value)`, `rfc3339_year(value)`, `rfc3339_date(value)`, `mediawiki_timestamp_valid(value)`, `index_title(index)`, `page_title(index, page)`, `is_proofread_page(title)`, `proofread_page_number(title)`, `proofread_index_of(title)` — call them without `provide` and without `?`. `simhash64` weights token bits ±1 (empty text → `0`, single token → `fnv1a64(token)`); `parse_dump` is a lightweight scanner (first `<id>` is `pageid`, basic entities only, not full XML); `rfc3339_year` and `rfc3339_date` are shape-only, not calendar validation; `mediawiki_timestamp_valid` requires a valid RFC 3339 ending in uppercase `Z`. `sparql_select(query)` declares `needs { Sparql } fails { WikiError, std.json.Bad }`, and `sparql_bindings(json)` declares `fails { std.json.Bad }` only. `Sparql.Live(endpoint)` needs `http.Client` (not `Wiki`) and sends GET `${endpoint}?query=<encoded>&format=json` with `Accept: application/sparql-results+json` and `DEFAULT_USER_AGENT`; provide `http.Client.Host`, a TLS backend (`tls.Unaudited` is unaudited; `tls.awslc.Sys, tls.awslc.Live` is the AWS-LC option) and `wikibot.blood.Sparql.Live(...)`. `Sparql.Fake` always fails `ApiError { code: "no-fixture" }`; tests define their own `Sparql` layer (as in `sparql_tests.blood`).
 - `namespace` only organizes your own items; it is not an alias for a dependency. To build on the library, wrap calls in your own functions/package, provide your own `Wiki` layer for caching/logging/fakes, or wrap `Page` in your own struct — always write the `wikibot.blood.` prefix for library items.

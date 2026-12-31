@@ -1,0 +1,103 @@
+namespace wikibot.blood
+
+// SPARQL endpoint support (Wikidata Query Service style): a `Sparql` effect
+// service with a live HTTP layer and an empty fake layer, plus helpers for
+// running SELECT queries and decoding SPARQL JSON results.
+
+/// Effect service for running SPARQL queries.
+/// Provide `Sparql.Live` in production, `Sparql.Fake` (or a test layer) in tests.
+pub service Sparql default Sparql.Live {
+    /// Runs `query` against the SPARQL endpoint and returns the JSON response body.
+    fn query(query: str) -> str fails { WikiError };
+}
+
+/// Live layer: GET `${endpoint}?query=<percent-encoded>&format=json` with
+/// `Accept: application/sparql-results+json` and `DEFAULT_USER_AGENT`.
+/// Provide `http.Client.Live` (and a TLS backend such as `tls.awslc`) when you use this layer.
+pub layer Sparql.Live(move endpoint: str): Sparql needs { http.Client } fails { WikiError } {
+    fn query(query: str) -> str fails { WikiError } {
+        let encoded: str = ""
+        std.url.encode_component(mut encoded, query)
+        let url = "$endpoint?query=$encoded&format=json"
+        let request = try {
+            let r = http.ClientRequest.get(url).with_header("Accept", "application/sparql-results+json") ?
+            r.with_header("User-Agent", DEFAULT_USER_AGENT) ?
+        } catch { _ => fail WikiError.ApiError { code: "bad-header", info: "invalid request header" } }
+        let resp = try {
+            http.Client.execute(request) ?
+        } catch { e => fail WikiError.HttpError { status: 0, body: http.ClientError.describe(e) } }
+        let body = try {
+            resp.text() ?
+        } catch { e => fail WikiError.HttpError { status: resp.status, body: http.ClientError.describe(e) } }
+        if !resp.is_ok() {
+            fail WikiError.HttpError { status: resp.status, body }
+        }
+        body
+    }
+}
+
+/// Fake layer: fails with an ApiError `no-fixture`; tests define their own layer.
+pub layer Sparql.Fake: Sparql {
+    fn query(query: str) -> str fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "no SPARQL fixture for $query" }
+    }
+}
+
+// ----- SPARQL JSON results -----
+
+/// Top-level shape of a SPARQL JSON results response.
+@derive(std.Json)
+pub struct SparqlResponse {
+    pub results: Option<SparqlResults>,
+}
+
+/// `results` block holding the bindings list.
+@derive(std.Json)
+pub struct SparqlResults {
+    pub bindings: Option<Vec<Map<str, std.json.Value>>>,
+}
+
+/// Decodes SPARQL JSON results into one `Map<str, str>` per row, mapping each
+/// variable name to its binding's `value` string. Bindings without a string
+/// `value` map to `""`.
+pub fn sparql_bindings(json: str) -> Vec<Map<str, str>> fails { std.json.Bad } {
+    let parsed: SparqlResponse = std.json.decode<SparqlResponse>(json) ?
+    let out = Vec.new<Map<str, str>>()
+    let .Some(results) = parsed.results else { return out }
+    let .Some(bindings) = results.bindings else { return out }
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= bindings.len() { break }
+        match bindings.get_cloned(i) {
+            .Some(b) => {
+                let row = Map.new<str, str>()
+                let keys = b.keys_view().to_vec()
+                let j: u64 = 0
+                loop (j: u64 = j) {
+                    if j >= keys.len() { break }
+                    let k = keys.get_cloned(j) ?? ""
+                    let text: str = match b.get_view(k) {
+                        .Some(cell) => match cell.get_view("value") {
+                            .Some(v) => v.as_str() ?? "",
+                            .None => "",
+                        },
+                        .None => "",
+                    }
+                    row.insert(k.clone(), text)
+                    continue(j + 1)
+                }
+                out.push(row)
+            },
+            .None => (),
+        }
+        continue(i + 1)
+    }
+    out
+}
+
+/// Runs a SPARQL SELECT `query` and returns one `Map<str, str>` per row,
+/// mapping each selected variable name to its string value.
+pub fn sparql_select(query: str) -> Vec<Map<str, str>> needs { Sparql } fails { WikiError, std.json.Bad } {
+    let body = Sparql.query(query) ?
+    sparql_bindings(body) ?
+}

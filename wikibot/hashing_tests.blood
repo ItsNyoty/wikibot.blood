@@ -1,0 +1,157 @@
+namespace wikibot.blood
+
+// Tests for hashing.blood: FNV-1a 64-bit, whitespace tokenization, 64-bit
+// SimHash, Hamming distance and the near-duplicate threshold check.
+// All functions under test are pure; no fake layer is needed.
+
+/// Joins tokens with `|` for compact assertions on token lists.
+priv fn hash_join(tokens: Vec<str>) -> str {
+    let out: str = ""
+    for i in 0..tokens.len() {
+        if i > 0 { out.push("|") }
+        out.push(tokens[i])
+    }
+    out
+}
+
+// ----- fnv1a64 -----
+
+test "hashing: fnv1a64 empty string is the offset basis" {
+    assert fnv1a64("") == 14695981039346656037
+    assert fnv1a64("") == 0xcbf29ce484222325
+}
+
+test "hashing: fnv1a64 hello known vector" {
+    // Standard FNV-1a 64-bit vector: 0xa430d84680aabd0b.
+    assert fnv1a64("hello") == 11831194018420276491
+    assert fnv1a64("hello") == 0xa430d84680aabd0b
+}
+
+test "hashing: fnv1a64 is deterministic" {
+    assert fnv1a64("hello") == fnv1a64("hello")
+    assert fnv1a64("the quick brown fox") == fnv1a64("the quick brown fox")
+}
+
+test "hashing: fnv1a64 distinct strings differ" {
+    assert fnv1a64("hello") != fnv1a64("hellp")
+    assert fnv1a64("hello") != fnv1a64("Hello")
+    assert fnv1a64("") != fnv1a64("a")
+    assert fnv1a64("foo") != fnv1a64("bar")
+}
+
+test "hashing: fnv1a64 handles non-ASCII UTF-8 bytes without trapping" {
+    let h = fnv1a64("café")
+    assert h != 0
+    assert h != fnv1a64("cafe")
+}
+
+// ----- tokenize -----
+
+test "hashing: tokenize splits on spaces and collapses runs" {
+    assert hash_join(tokenize("hello   world  again")) == "hello|world|again"
+}
+
+test "hashing: tokenize splits on tabs newlines and carriage returns" {
+    assert hash_join(tokenize("a\tb\nc\rd")) == "a|b|c|d"
+    assert hash_join(tokenize("  hello\tworld\nfoo\r\nbar  ")) == "hello|world|foo|bar"
+}
+
+test "hashing: tokenize preserves case" {
+    assert hash_join(tokenize("Hello WORLD")) == "Hello|WORLD"
+}
+
+test "hashing: tokenize empty and whitespace-only input yields no tokens" {
+    assert tokenize("").len() == 0
+    assert tokenize("   \t\n\r ").len() == 0
+}
+
+test "hashing: tokenize single token with surrounding whitespace" {
+    assert hash_join(tokenize("  solo\t")) == "solo"
+}
+
+// ----- simhash64 -----
+
+test "hashing: simhash64 empty and whitespace-only text is zero" {
+    assert simhash64("") == 0
+    assert simhash64("   \t\n\r ") == 0
+}
+
+test "hashing: simhash64 single token equals its fnv1a64 hash" {
+    assert simhash64("hello") == fnv1a64("hello")
+    assert simhash64("  solo  ") == fnv1a64("solo")
+}
+
+test "hashing: simhash64 is deterministic and ignores extra whitespace runs" {
+    let a = simhash64("the quick brown fox")
+    let b = simhash64("the quick brown fox")
+    assert a == b
+    assert a != 0
+    assert simhash64("the   quick\tbrown\nfox") == a
+}
+
+test "hashing: simhash64 near-identical texts have small hamming distance" {
+    let a = simhash64("the quick brown fox jumps over the lazy dog")
+    let b = simhash64("the quick brown fox jumps over the sleepy dog")
+    let d = hamming_distance(a, b)
+    assert d < 16
+}
+
+test "hashing: simhash64 unrelated text differs more than near-identical text" {
+    let a = simhash64("the quick brown fox jumps over the lazy dog")
+    let near = simhash64("the quick brown fox jumps over the sleepy dog")
+    let far = simhash64("banana telescope quantum mountain orchestra velvet")
+    let d_near = hamming_distance(a, near)
+    let d_far = hamming_distance(a, far)
+    assert d_far > d_near
+    assert d_far >= 16
+}
+
+// ----- hamming_distance -----
+
+test "hashing: hamming_distance identical values is zero" {
+    assert hamming_distance(0, 0) == 0
+    assert hamming_distance(42, 42) == 0
+    assert hamming_distance(std.u64.MAX, std.u64.MAX) == 0
+}
+
+test "hashing: hamming_distance all bits differ is 64" {
+    assert hamming_distance(0, 0xffffffffffffffff) == 64
+    assert hamming_distance(0xffffffffffffffff, 0) == 64
+}
+
+test "hashing: hamming_distance known small values" {
+    assert hamming_distance(0, 1) == 1
+    assert hamming_distance(0, 3) == 2
+    assert hamming_distance(0b1010, 0b0101) == 4
+    assert hamming_distance(0b1010, 0b1000) == 1
+    assert hamming_distance(std.u64.MAX, 0xfffffffffffffffe) == 1
+}
+
+test "hashing: hamming_distance is symmetric" {
+    assert hamming_distance(12345, 67890) == hamming_distance(67890, 12345)
+    assert hamming_distance(1, 0x8000000000000000) == hamming_distance(0x8000000000000000, 1)
+}
+
+// ----- is_near_duplicate -----
+
+test "hashing: is_near_duplicate boundary cases" {
+    assert is_near_duplicate(0, 0, 0)
+    assert is_near_duplicate(0, 1, 0) == false
+    assert is_near_duplicate(0, 1, 1)
+    assert is_near_duplicate(0, 3, 1) == false
+    assert is_near_duplicate(0, 3, 2)
+    assert is_near_duplicate(0, 0xffffffffffffffff, 64)
+    assert is_near_duplicate(0, 0xffffffffffffffff, 63) == false
+}
+
+test "hashing: is_near_duplicate massive threshold always accepts" {
+    assert is_near_duplicate(0, 0xffffffffffffffff, std.u64.MAX)
+    assert is_near_duplicate(123, 456789, std.u64.MAX)
+}
+
+test "hashing: is_near_duplicate on simhash of near-identical text" {
+    let a = simhash64("the quick brown fox jumps over the lazy dog")
+    let b = simhash64("the quick brown fox jumps over the sleepy dog")
+    assert is_near_duplicate(a, b, 16)
+    assert !is_near_duplicate(a, b, 0) || a == b
+}

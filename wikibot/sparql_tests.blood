@@ -1,0 +1,94 @@
+namespace wikibot.blood
+
+// Tests for sparql.blood: sparql_select and sparql_bindings against a canned
+// `Sparql` test layer (no network).
+
+/// A fake `Sparql` layer for tests: canned bindings, an empty result for
+/// queries containing "empty", a missing-value row for "missing", and
+/// ApiError for queries containing "bad".
+layer Wiki.SparqlTestFake: Sparql {
+    fn query(query: str) -> str fails { WikiError } {
+        if query.contains("bad") {
+            fail WikiError.ApiError { code: "bad-query", info: "malformed SPARQL query" }
+        }
+        if query.contains("empty") {
+            return r#"{"head":{"vars":["item"]},"results":{"bindings":[]}}"#
+        }
+        if query.contains("missing") {
+            return r#"{"results":{"bindings":[{"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q1"}}]}}"#
+        }
+        return r#"{"head":{"vars":["item","count"]},"results":{"bindings":[{"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q42"},"count":{"type":"literal","datatype":"http://www.w3.org/2001/XMLSchema#integer","value":"5"}},{"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q1"},"count":{"type":"literal","value":"7"}}]}}"#
+    }
+}
+
+test "sparql: sparql_select maps rows into Map<str, str>" {
+    provide { Wiki.SparqlTestFake } {
+        let rows = sparql_select("SELECT ?item ?count WHERE { ?item ?p ?count }") ?
+        assert rows.len() == 2
+        let first = rows.get_cloned(0) ?? fail WikiError.ApiError { code: "empty", info: "missing row" }
+        let second = rows.get_cloned(1) ?? fail WikiError.ApiError { code: "empty", info: "missing row" }
+        assert (first.lookup("item") ?? "") == "http://www.wikidata.org/entity/Q42"
+        assert (first.lookup("count") ?? "") == "5"
+        assert (second.lookup("item") ?? "") == "http://www.wikidata.org/entity/Q1"
+        assert (second.lookup("count") ?? "") == "7"
+    }
+}
+
+test "sparql: empty bindings yield an empty Vec" {
+    provide { Wiki.SparqlTestFake } {
+        let rows = sparql_select("SELECT ?item WHERE { } # empty") ?
+        assert rows.len() == 0
+    }
+}
+
+test "sparql: query error propagates as ApiError" {
+    provide { Wiki.SparqlTestFake } {
+        let result = try {
+            let _ = sparql_select("bad query") ?
+            "ok"
+        } catch {
+            WikiError.ApiError { code, info } => if code == "bad-query" && info == "malformed SPARQL query" { "apierror" } else { "wrong-error" },
+            WikiError.InvalidTitle { .. } => "invalidtitle",
+            WikiError.HttpError { .. } => "httperror",
+            WikiError.JsonError { .. } => "jsonerror",
+            WikiError.NotLoggedIn => "notloggedin",
+            WikiError.UserBlocked { .. } => "userblocked",
+            WikiError.EditConflict => "editconflict",
+            WikiError.PageNotFound { .. } => "pagenotfound",
+            WikiError.InvalidToken => "invalidtoken",
+            std.json.Bad { .. } => "badjson",
+        }
+        assert result == "apierror"
+    }
+}
+
+test "sparql: sparql_bindings decodes mixed types directly" {
+    let body = r#"{"results":{"bindings":[{"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q42"},"count":{"type":"literal","value":"5"},"missing":{"type":"literal"}},{"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q1"},"count":{"type":"literal","value":"7"}}]}}"#
+    let rows = sparql_bindings(body) ?
+    assert rows.len() == 2
+    let first = rows.get_cloned(0) ?? fail WikiError.ApiError { code: "empty", info: "missing row" }
+    assert (first.lookup("item") ?? "") == "http://www.wikidata.org/entity/Q42"
+    assert (first.lookup("count") ?? "") == "5"
+    assert (first.lookup("missing") ?? "x") == ""
+    let second = rows.get_cloned(1) ?? fail WikiError.ApiError { code: "empty", info: "missing row" }
+    assert (second.lookup("item") ?? "") == "http://www.wikidata.org/entity/Q1"
+    assert (second.lookup("count") ?? "") == "7"
+}
+
+test "sparql: sparql_bindings fills empty string for missing value" {
+    let body = r#"{"results":{"bindings":[{"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q1"}}]}}"#
+    let rows = sparql_bindings(body) ?
+    let row = rows.get_cloned(0) ?? fail WikiError.ApiError { code: "empty", info: "missing row" }
+    assert (row.lookup("item") ?? "") == "http://www.wikidata.org/entity/Q1"
+    assert (row.lookup("count") ?? "x") == "x"
+}
+
+test "sparql: sparql_bindings rejects malformed JSON" {
+    let result = try {
+        let _ = sparql_bindings("not-json") ?
+        "ok"
+    } catch {
+        std.json.Bad { .. } => "badjson",
+    }
+    assert result == "badjson"
+}

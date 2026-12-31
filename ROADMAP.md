@@ -9,7 +9,7 @@ Repo: https://github.com/ItsNyoty/wikibot.blood · Wiki: https://github.com/ItsN
 - Small, composable helpers over the `Wiki` service (GET + form POST).
 - Track Blood pre-alpha (0.0.28) — no back-compat guarantees before 1.0.
 
-**Current version:** 0.9.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
+**Current version:** 1.0.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
 
 ---
 
@@ -176,7 +176,7 @@ Goal: let bots work with wikitext directly, without a wiki or network. All helpe
 
 ---
 
-## v0.7.0 — Files & Commons (shipped, partial)
+## v0.7.0 — Files & Commons (shipped, partial; remaining items carried into v1.0)
 
 Goal: let bots inspect files, list file history and usage, and upload files from a URL (Commons terminology). All functions below declare `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`.
 
@@ -197,7 +197,7 @@ Goal: let bots inspect files, list file history and usage, and upload files from
 
 ---
 
-## v0.8.0 — Wikidata / Lexemes (shipped, partial)
+## v0.8.0 — Wikidata / Lexemes (shipped, partial; remaining items carried into v1.0)
 
 Goal: let bots read Wikidata entity terms and set labels/descriptions. All functions below declare `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`; call with `Wiki.LiveAt("https://www.wikidata.org/w/api.php", ua, token)` or set `WIKI_API_BASE` to Wikidata's API endpoint.
 
@@ -210,7 +210,7 @@ Goal: let bots read Wikidata entity terms and set labels/descriptions. All funct
 - ⬜ Qualifiers (still planned)
 - ⬜ References (still planned)
 - ⬜ Ranks (still planned)
-- ⬜ SPARQL queries (still planned)
+- ⬜ SPARQL queries (planned in v0.8; shipped in v1.0 as `sparql.blood`)
 - ⬜ Lexeme / Form / Sense (still planned)
 - ⬜ `Item`, `Property` entity models (still planned)
 
@@ -218,7 +218,7 @@ Goal: let bots read Wikidata entity terms and set labels/descriptions. All funct
 
 ---
 
-## v0.9.0 — Reliability & scale (shipped, partial — current)
+## v0.9.0 — Reliability & scale (shipped, partial)
 
 Goal: give bots reusable resilience building blocks and multi-site helpers without tying them to the single `WIKI_API_BASE` default. The new modules are pure (`needs` no `Wiki`, no `fails`); the retry helpers are not yet wired into `Wiki.Live`.
 
@@ -229,7 +229,7 @@ Goal: give bots reusable resilience building blocks and multi-site helpers witho
 - ✅ **API endpoint from page URL (`sites.blood`, pure)** — `api_base_from_page_url(url) -> str`: `https://test.wikipedia.org/wiki/Main_Page` → `https://test.wikipedia.org/w/api.php`; strips the query from `/w/api.php` URLs; `//host/...` becomes `https://host/...`; schemeless input is returned unchanged.
 - ✅ **Use with `Wiki.LiveAt`** — `provide { wikibot.blood.Wiki.LiveAt(site.api_base, user_agent, token) }` targets a site without reading `WIKI_API_BASE`.
 - ✅ **Docs** — README ("Reliability & scale (v0.9)"), SKILL and ROADMAP updated; `WikiSite` listed in models; version bumped to `0.9.0` in both `package.blood` files; dependency tag examples use `v0.9.0`; `DEFAULT_USER_AGENT` is `wikibot.blood/0.9.0 (https://github.com/ItsNyoty/wikibot.blood)`.
-- ✅ **Tests** — `reliability_tests.blood` (26 tests) and `sites_tests.blood` (15 tests), both pure with no fake layer; full suite 322 picked / 322 pass under `blood test --engine vm`.
+- ✅ **Tests** — `reliability_tests.blood` (26 tests) and `sites_tests.blood` (15 tests), both pure with no fake layer; full suite 322 picked / 322 pass at v0.9 release (389 picked / 389 pass at v1.0) under `blood test --engine vm`.
 - ⬜ Wire retries / backoff / `maxlag` into `Wiki.Live` (still planned)
 - ⬜ Throttling / rate limiter (still planned)
 - ⬜ User-config-style configuration + logging (still planned)
@@ -239,12 +239,24 @@ Goal: give bots reusable resilience building blocks and multi-site helpers witho
 
 ---
 
-## v1.0 — Parity & polish (planned, next)
+## v1.0.0 — Parity & polish (shipped, partial — current)
 
-- ⬜ Timestamps, hashing/simhash, dump reading (`XmlDumpPageGenerator`)
-- ⬜ ProofreadPage (Wikisource)
-- ⬜ Comprehensive docs, examples, updated skill
-- ⬜ Full test coverage across VM and native engines
+Goal: round out the pywikibot-alike surface with pure offline helpers, Wikisource ProofreadPage title helpers and SPARQL, and finish docs, skill and tests.
+
+- ✅ **Hashing & simhash (`hashing.blood`, pure)** — `fnv1a64(text) -> u64` (FNV-1a 64; `"hello"` = 11831194018420276491 / `0xa430d84680aabd0b`; `""` = 14695981039346656037), `tokenize(text) -> Vec<str>` (ASCII whitespace, case preserved), `simhash64(text) -> u64` (empty → `0`; single token = `fnv1a64(token)`; tokens weighted ±1), `hamming_distance(a, b) -> u64`, `is_near_duplicate(a, b, max_distance) -> bool`.
+- ✅ **Dump reading (`dump.blood`, pure)** — `DumpPage { pageid: u64, ns: u64, title: str, text: str }` + `DumpPage.new()`, `xml_unescape(text) -> str`, `parse_dump(xml) -> Vec<DumpPage>`, `dump_titles(xml) -> Vec<str>`. Limitations: lightweight scanner, not full XML; basic entities only (`&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#039;`, `&amp;`).
+- ✅ **Timestamps (`timestamps.blood`, pure)** — `rfc3339_valid(value) -> bool`, `rfc3339_normalize(value) -> Option<str>`, `rfc3339_year(value) -> Option<u64>`, `rfc3339_date(value) -> Option<str>` (shape only, not calendar validation), `mediawiki_timestamp_valid(value) -> bool` (valid RFC 3339 ending in `"Z"`).
+- ✅ **ProofreadPage helpers (`proofread.blood`, pure, Wikisource)** — `index_title(index) -> str` (`"Index:" + index`), `page_title(index, page: u64) -> str` (`"Page:<index>/<page>"`), `is_proofread_page(title) -> bool`, `proofread_page_number(title) -> Option<u64>`, `proofread_index_of(title) -> Option<str>`.
+- ✅ **SPARQL service (`sparql.blood`)** — `service Sparql default Sparql.Live { fn query(query: str) -> str fails { WikiError } }`; `layer Sparql.Live(endpoint: str): Sparql needs { http.Client } fails { WikiError }` (GET `${endpoint}?query=<encoded>&format=json`, `Accept: application/sparql-results+json`, `User-Agent: DEFAULT_USER_AGENT`); `layer Sparql.Fake` (fails `ApiError { code: "no-fixture", .. }`); structs `SparqlResponse`, `SparqlResults`; `sparql_bindings(json) -> Vec<Map<str, str>> fails { std.json.Bad }`; `sparql_select(query) -> Vec<Map<str, str>> needs { Sparql } fails { WikiError, std.json.Bad }`.
+- ✅ **Docs, skill, examples** — README ("v1.0 polish": Hashing & simhash, Dump reading, Timestamps, ProofreadPage, SPARQL), SKILL and ROADMAP updated; `DumpPage` (plus `SparqlResponse` / `SparqlResults`) listed in models; version bumped to `1.0.0` in both `package.blood` files; dependency tag examples use `v1.0.0`; `DEFAULT_USER_AGENT` is `wikibot.blood/1.0.0 (https://github.com/ItsNyoty/wikibot.blood)`.
+- ✅ **Tests** — `hashing_tests.blood` (22), `dump_tests.blood` (17), `timestamps_tests.blood` (13) and `proofread_tests.blood` (9) are pure with no fake layer; `sparql_tests.blood` (6) uses `Wiki.SparqlTestFake` (a canned `Sparql` layer, no network); full suite 389 picked / 389 pass under `blood test --engine vm`. Native engine coverage still depends on Clang + MSVC on the host.
+- ⬜ Remaining items from v0.7–v0.9 above: chunked/stashed/rotated uploads and multipart overwrite; Wikidata claims/qualifiers/references/ranks and Lexeme/Form/Sense (plus `Item`/`Property` models); wiring retry/backoff/`maxlag` into `Wiki.Live`; throttling/rate limiting; config/logging; extra error taxonomy (`SpamblacklistError`, `CaptchaError`, readonly, rate limit).
+- ⬜ OAuth 1.0a auto-wiring into `Wiki.Live` (builder `oauth1_header` exists)
+- ⬜ `authmanagerinfo` token type
+- ⬜ Automatic re-login / retry on auth failure
+- ⬜ Cross-wiki / CentralAuth notes
+
+**Acceptance:** pure hashing/simhash, dump, timestamp and ProofreadPage helpers, the `Sparql` service and updated docs/skill/tests ship; remaining v0.7–v0.9 gaps and auth/scale wiring stay tracked as post-1.0 work. 🟡
 
 ---
 
@@ -258,6 +270,6 @@ Goal: give bots reusable resilience building blocks and multi-site helpers witho
 ## Constraints / notes
 
 - Blood is pre-alpha (0.0.28): expect syntax churn; pin `toolchain` in `package.blood`.
-- Windows native tests need Clang + MSVC; VM is the fallback (all 322 tests pass under `blood test --engine vm`; the earlier two `page_content` failures were a malformed fake fixture and were fixed).
+- Windows native tests need Clang + MSVC; VM is the fallback (all 389 tests pass under `blood test --engine vm`; the earlier two `page_content` failures were a malformed fake fixture and were fixed).
 - Building on the library: Blood has no `import`/`use`; consumers declare the `Dep` + grants, provide a `Wiki` layer, and prefix every library item with `wikibot.blood.`. Wrappers, own packages on top, custom `Wiki` layers and model wrappers are documented in README and SKILL ("Building on wikibot.blood").
 - Focus on the library; do not copy pywikibot's `scripts/` bot layer — offer examples instead.

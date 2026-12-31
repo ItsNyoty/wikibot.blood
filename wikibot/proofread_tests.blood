@@ -1,0 +1,95 @@
+namespace wikibot.blood
+
+// Tests for proofread.blood: ProofreadPage (Wikisource) title construction,
+// detection, page-number extraction and index extraction.
+// All functions under test are pure; no fake layer is needed.
+
+// ----- index_title -----
+
+test "proofread: index_title prefixes Index:" {
+    assert index_title("Example.djvu") == "Index:Example.djvu"
+    assert index_title("My Book.pdf") == "Index:My Book.pdf"
+    assert index_title("") == "Index:"
+}
+
+// ----- page_title -----
+
+test "proofread: page_title builds Page:<index>/<page>" {
+    assert page_title("Example.djvu", 5) == "Page:Example.djvu/5"
+    assert page_title("Example.djvu", 0) == "Page:Example.djvu/0"
+    assert page_title("Example.djvu", 123) == "Page:Example.djvu/123"
+    assert page_title("My Book.pdf", 42) == "Page:My Book.pdf/42"
+}
+
+// ----- is_proofread_page -----
+
+test "proofread: is_proofread_page accepts Page: titles with a slash" {
+    assert is_proofread_page("Page:Example.djvu/5")
+    assert is_proofread_page("Page:Example.djvu/0")
+    assert is_proofread_page("Page:Foo/Bar/7")
+    assert is_proofread_page("Page:/5")
+}
+
+test "proofread: is_proofread_page rejects other titles" {
+    assert !is_proofread_page("")
+    assert !is_proofread_page("Page:")
+    assert !is_proofread_page("Page:Example.djvu")
+    assert !is_proofread_page("Index:Example.djvu")
+    assert !is_proofread_page("page:Example.djvu/5")
+    assert !is_proofread_page("Page Example.djvu/5")
+}
+
+// ----- proofread_page_number -----
+
+test "proofread: proofread_page_number extracts the page number" {
+    assert proofread_page_number("Page:Example.djvu/5") == .Some(5)
+    assert proofread_page_number("Page:Example.djvu/0") == .Some(0)
+    assert proofread_page_number("Page:Example.djvu/123") == .Some(123)
+    assert proofread_page_number("Page:Example.djvu/05") == .Some(5)
+    assert proofread_page_number("Page:Foo/Bar/7") == .Some(7)
+    assert proofread_page_number("Page:/5") == .Some(5)
+}
+
+test "proofread: proofread_page_number rejects invalid titles and numbers" {
+    assert proofread_page_number("").is_none()
+    assert proofread_page_number("Page:Example.djvu").is_none()
+    assert proofread_page_number("Page:Example.djvu/").is_none()
+    assert proofread_page_number("Page:Example.djvu/abc").is_none()
+    assert proofread_page_number("Page:Example.djvu/-1").is_none()
+    assert proofread_page_number("Page:Example.djvu/1x").is_none()
+    assert proofread_page_number("Page:Example.djvu/1.5").is_none()
+    assert proofread_page_number("Index:Example.djvu/5").is_none()
+    assert proofread_page_number("page:Example.djvu/5").is_none()
+    assert proofread_page_number("Page:Example.djvu/99999999999999999999999999").is_none()
+}
+
+// ----- proofread_index_of -----
+
+test "proofread: proofread_index_of extracts the index name" {
+    assert proofread_index_of("Page:Example.djvu/5") == .Some("Example.djvu")
+    assert proofread_index_of("Page:My Book.pdf/42") == .Some("My Book.pdf")
+    assert proofread_index_of("Page:Foo/Bar/7") == .Some("Foo/Bar")
+    assert proofread_index_of("Page:Example.djvu/") == .Some("Example.djvu")
+    assert proofread_index_of("Page:Example.djvu/not-a-number") == .Some("Example.djvu")
+}
+
+test "proofread: proofread_index_of rejects non-page titles and empty indexes" {
+    assert proofread_index_of("").is_none()
+    assert proofread_index_of("Page:Example.djvu").is_none()
+    assert proofread_index_of("Page:/5").is_none()
+    assert proofread_index_of("Index:Example.djvu/5").is_none()
+    assert proofread_index_of("page:Example.djvu/5").is_none()
+    assert proofread_index_of("Page Example.djvu/5").is_none()
+}
+
+// ----- round-trips between builders and parsers -----
+
+test "proofread: built page titles round-trip through detection and extraction" {
+    let title: str = page_title("Round Trip.djvu", 17)
+    assert title == "Page:Round Trip.djvu/17"
+    assert is_proofread_page(title)
+    assert proofread_page_number(title) == .Some(17)
+    assert proofread_index_of(title) == .Some("Round Trip.djvu")
+    assert index_title("Round Trip.djvu") == "Index:Round Trip.djvu"
+    assert !is_proofread_page(index_title("Round Trip.djvu"))
+}

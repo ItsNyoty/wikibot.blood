@@ -1,0 +1,171 @@
+namespace wikibot.blood
+
+// Tests for dump.blood: lightweight MediaWiki XML dump page extraction.
+
+// ----- xml_unescape -----
+
+test "dump: xml_unescape decodes basic entities" {
+    assert xml_unescape("&lt;tag&gt; &quot;hi&quot; &apos;x&apos; &#039;y&#039; &amp;") == "<tag> \"hi\" 'x' 'y' &"
+}
+
+test "dump: xml_unescape does not double-unescape amp" {
+    assert xml_unescape("&amp;lt;") == "&lt;"
+    assert xml_unescape("&amp;amp;") == "&amp;"
+}
+
+test "dump: xml_unescape leaves text and unknown entities alone" {
+    assert xml_unescape("plain text") == "plain text"
+    assert xml_unescape("") == ""
+    assert xml_unescape("a &nbsp; b &unknown; c & d") == "a &nbsp; b &unknown; c & d"
+}
+
+test "dump: xml_unescape handles entities adjacent and at edges" {
+    assert xml_unescape("&lt;&gt;") == "<>"
+    assert xml_unescape("&amp;") == "&"
+    assert xml_unescape("x&lt;") == "x<"
+    assert xml_unescape("&gt;x") == ">x"
+}
+
+// ----- parse_dump -----
+
+test "dump: parse_dump returns empty for empty input" {
+    assert parse_dump("").len() == 0
+    assert parse_dump("<mediawiki><siteinfo></siteinfo></mediawiki>").len() == 0
+}
+
+test "dump: parse_dump extracts multi-page sample with attributes and wikitext" {
+    let xml = "<mediawiki>
+  <siteinfo><sitename>Test</sitename></siteinfo>
+  <page>
+    <title>Alpha</title>
+    <ns>0</ns>
+    <id>101</id>
+    <revision>
+      <id>9001</id>
+      <text xml:space=\"preserve\">'''Alpha''' is a page.
+It has [[a link]] and {{a template}}.
+== Section ==
+More text.</text>
+    </revision>
+  </page>
+  <page>
+    <title>Talk:Alpha</title>
+    <ns>1</ns>
+    <id>202</id>
+    <revision>
+      <id>9002</id>
+      <text xml:space=\"preserve\" bytes=\"12\">Talk text here.</text>
+    </revision>
+  </page>
+</mediawiki>"
+    let pages = parse_dump(xml)
+    assert pages.len() == 2
+    assert pages[0].title == "Alpha"
+    assert pages[0].ns == 0
+    assert pages[0].pageid == 101
+    assert pages[0].text == "'''Alpha''' is a page.\nIt has [[a link]] and {{a template}}.\n== Section ==\nMore text."
+    assert pages[1].title == "Talk:Alpha"
+    assert pages[1].ns == 1
+    assert pages[1].pageid == 202
+    assert pages[1].text == "Talk text here."
+}
+
+test "dump: parse_dump handles a page opening tag with attributes" {
+    let xml = "<page id=\"7\" defaultns=\"0\"><title>Attr</title><ns>4</ns><id>7</id><text>Body</text></page>"
+    let pages = parse_dump(xml)
+    assert pages.len() == 1
+    assert pages[0].title == "Attr"
+    assert pages[0].ns == 4
+    assert pages[0].pageid == 7
+    assert pages[0].text == "Body"
+}
+
+test "dump: parse_dump uses the first id as pageid, not revision id" {
+    let xml = "<page><title>T</title><ns>0</ns><id>55</id><revision><id>777</id><text>x</text></revision></page>"
+    let pages = parse_dump(xml)
+    assert pages.len() == 1
+    assert pages[0].pageid == 55
+}
+
+test "dump: parse_dump decodes entities in title and text" {
+    let xml = "<page><title>A &amp; B &lt;C&gt;</title><ns>0</ns><id>1</id><text>&lt;nowiki&gt; &quot;quoted&quot; &#039;single&#039; &apos;apos&apos; &amp;amp;</text></page>"
+    let pages = parse_dump(xml)
+    assert pages.len() == 1
+    assert pages[0].title == "A & B <C>"
+    assert pages[0].text == "<nowiki> \"quoted\" 'single' 'apos' &amp;"
+}
+
+test "dump: parse_dump treats self-closing text as empty" {
+    let xml = "<page><title>Empty</title><ns>0</ns><id>3</id><revision><text xml:space=\"preserve\" bytes=\"0\" /></revision></page>"
+    let pages = parse_dump(xml)
+    assert pages.len() == 1
+    assert pages[0].title == "Empty"
+    assert pages[0].text == ""
+}
+
+test "dump: parse_dump defaults missing or malformed fields" {
+    let xml = "<page><title>NoNs</title><id>not-a-number</id><text>Body</text></page>"
+    let pages = parse_dump(xml)
+    assert pages.len() == 1
+    assert pages[0].title == "NoNs"
+    assert pages[0].ns == 0
+    assert pages[0].pageid == 0
+    assert pages[0].text == "Body"
+    let bare = parse_dump("<page></page>")
+    assert bare.len() == 1
+    assert bare[0].title == ""
+    assert bare[0].ns == 0
+    assert bare[0].pageid == 0
+    assert bare[0].text == ""
+}
+
+test "dump: parse_dump trims numeric fields before parsing" {
+    let xml = "<page><title>Spaced</title><ns> 1 </ns><id>\n 42 \n</id><text>ok</text></page>"
+    let pages = parse_dump(xml)
+    assert pages.len() == 1
+    assert pages[0].ns == 1
+    assert pages[0].pageid == 42
+}
+
+test "dump: parse_dump ignores an unclosed page block" {
+    let before = "<page><title>Good</title><ns>0</ns><id>1</id><text>ok</text></page>"
+    let bad = "<page><title>Broken</title><ns>0</ns><id>2</id><text>no close"
+    let xml = before
+    xml.push(bad)
+    let pages = parse_dump(xml)
+    assert pages.len() == 1
+    assert pages[0].title == "Good"
+    let only_bad = parse_dump(bad)
+    assert only_bad.len() == 0
+}
+
+test "dump: parse_dump ignores content outside page blocks" {
+    let xml = "<title>Outside</title><id>999</id><text>nope</text><page><title>Inside</title><ns>0</ns><id>5</id><text>yes</text></page>trailing"
+    let pages = parse_dump(xml)
+    assert pages.len() == 1
+    assert pages[0].title == "Inside"
+    assert pages[0].pageid == 5
+    assert pages[0].text == "yes"
+}
+
+test "dump: parse_dump handles empty text element and missing text" {
+    let xml = "<page><title>A</title><ns>0</ns><id>1</id><text></text></page><page><title>B</title><ns>0</ns><id>2</id></page>"
+    let pages = parse_dump(xml)
+    assert pages.len() == 2
+    assert pages[0].text == ""
+    assert pages[1].text == ""
+}
+
+// ----- dump_titles -----
+
+test "dump: dump_titles returns titles in order" {
+    let xml = "<page><title>First</title><ns>0</ns><id>1</id><text>a</text></page><page><title>Second &amp; Third</title><ns>1</ns><id>2</id><text>b</text></page>"
+    let titles = dump_titles(xml)
+    assert titles.len() == 2
+    assert titles[0] == "First"
+    assert titles[1] == "Second & Third"
+}
+
+test "dump: dump_titles returns empty for empty input" {
+    assert dump_titles("").len() == 0
+}
