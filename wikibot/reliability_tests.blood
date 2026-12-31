@@ -1,0 +1,165 @@
+namespace wikibot.blood
+
+// Tests for reliability.blood: exponential backoff, retry plans, retryable
+// HTTP statuses, Retry-After parsing and maxlag checks.
+// All functions under test are pure; no fake layer is needed.
+
+/// Joins a plan of delays with commas, for compact assertions.
+priv fn rel_join(values: Vec<u64>) -> str {
+    let out: str = ""
+    for i in 0..values.len() {
+        if i > 0 { out.push(",") }
+        let v = values[i]
+        out.push("${v}")
+    }
+    out
+}
+
+// ----- retry_delay_ms -----
+
+test "reliability: retry_delay_ms attempt 1 equals base" {
+    assert retry_delay_ms(1, 1000, 60000) == 1000
+}
+
+test "reliability: retry_delay_ms doubles each attempt" {
+    assert retry_delay_ms(2, 1000, 60000) == 2000
+    assert retry_delay_ms(3, 1000, 60000) == 4000
+    assert retry_delay_ms(4, 1000, 60000) == 8000
+}
+
+test "reliability: retry_delay_ms caps at max" {
+    assert retry_delay_ms(7, 1000, 60000) == 60000
+    assert retry_delay_ms(10, 1000, 60000) == 60000
+    assert retry_delay_ms(100, 1000, 60000) == 60000
+}
+
+test "reliability: retry_delay_ms exact cap is not an overflow" {
+    assert retry_delay_ms(3, 100, 400) == 400
+    assert retry_delay_ms(2, 100, 400) == 200
+}
+
+test "reliability: retry_delay_ms attempt 0 is treated like 1" {
+    assert retry_delay_ms(0, 1000, 60000) == 1000
+    assert retry_delay_ms(0, 250, 500) == 250
+}
+
+test "reliability: retry_delay_ms large attempt saturates without overflow" {
+    assert retry_delay_ms(100, 1, std.u64.MAX) == std.u64.MAX
+    assert retry_delay_ms(std.u64.MAX, 1, 60000) == 60000
+    assert retry_delay_ms(64, 1, 1000) == 1000
+}
+
+test "reliability: retry_delay_ms with zero base is zero" {
+    assert retry_delay_ms(1, 0, 60000) == 0
+    assert retry_delay_ms(5, 0, 60000) == 0
+    assert retry_delay_ms(100, 0, 0) == 0
+}
+
+test "reliability: retry_delay_ms max below base returns max" {
+    assert retry_delay_ms(1, 1000, 500) == 500
+    assert retry_delay_ms(3, 1000, 500) == 500
+    assert retry_delay_ms(0, 1000, 500) == 500
+}
+
+// ----- retry_plan -----
+
+test "reliability: retry_plan with zero attempts is empty" {
+    let p = retry_plan(0, 1000, 60000)
+    assert p.len() == 0
+}
+
+test "reliability: retry_plan with three attempts doubles from base" {
+    let p = retry_plan(3, 1000, 60000)
+    assert p.len() == 3
+    assert rel_join(p) == "1000,2000,4000"
+}
+
+test "reliability: retry_plan keeps capped delays" {
+    assert rel_join(retry_plan(5, 1000, 3000)) == "1000,2000,3000,3000,3000"
+}
+
+test "reliability: retry_plan with zero base yields zeros" {
+    assert rel_join(retry_plan(3, 0, 3000)) == "0,0,0"
+}
+
+// ----- is_retryable_status -----
+
+test "reliability: is_retryable_status accepts retryable codes" {
+    assert is_retryable_status(408)
+    assert is_retryable_status(429)
+    assert is_retryable_status(500)
+    assert is_retryable_status(502)
+    assert is_retryable_status(503)
+    assert is_retryable_status(504)
+}
+
+test "reliability: is_retryable_status rejects other codes" {
+    assert !is_retryable_status(200)
+    assert !is_retryable_status(301)
+    assert !is_retryable_status(400)
+    assert !is_retryable_status(401)
+    assert !is_retryable_status(403)
+    assert !is_retryable_status(404)
+    assert !is_retryable_status(501)
+    assert !is_retryable_status(0)
+}
+
+// ----- retry_after_seconds -----
+
+test "reliability: retry_after_seconds parses plain seconds" {
+    assert retry_after_seconds("5") == .Some(5)
+    assert retry_after_seconds("60") == .Some(60)
+}
+
+test "reliability: retry_after_seconds parses zero" {
+    assert retry_after_seconds("0") == .Some(0)
+}
+
+test "reliability: retry_after_seconds trims whitespace" {
+    assert retry_after_seconds(" 12 ") == .Some(12)
+    assert retry_after_seconds("\t7") == .Some(7)
+}
+
+test "reliability: retry_after_seconds accepts leading zeros" {
+    assert retry_after_seconds("007") == .Some(7)
+}
+
+test "reliability: retry_after_seconds rejects HTTP-date" {
+    assert retry_after_seconds("Wed, 21 Oct 2015 07:28:00 GMT").is_none()
+}
+
+test "reliability: retry_after_seconds rejects empty input" {
+    assert retry_after_seconds("").is_none()
+    assert retry_after_seconds("   ").is_none()
+}
+
+test "reliability: retry_after_seconds rejects negative values" {
+    assert retry_after_seconds("-1").is_none()
+}
+
+test "reliability: retry_after_seconds rejects non-numeric values" {
+    assert retry_after_seconds("abc").is_none()
+    assert retry_after_seconds("5.5").is_none()
+    assert retry_after_seconds("12s").is_none()
+}
+
+test "reliability: retry_after_seconds rejects values beyond u64" {
+    assert retry_after_seconds("99999999999999999999999999").is_none()
+}
+
+// ----- maxlag_ok -----
+
+test "reliability: maxlag_ok lag within maxlag" {
+    assert maxlag_ok(0, 5)
+    assert maxlag_ok(5, 5)
+}
+
+test "reliability: maxlag_ok lag above maxlag" {
+    assert !maxlag_ok(6, 5)
+}
+
+test "reliability: maxlag_ok negative lag is ok" {
+    assert maxlag_ok(-1, 5)
+    assert maxlag_ok(-1, -1)
+    assert !maxlag_ok(0, -1)
+}

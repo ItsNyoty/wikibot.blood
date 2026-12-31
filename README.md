@@ -53,6 +53,10 @@ Pywikibot is powerful but has a steep learning curve: you juggle `Site`, `Page`,
 | List pages using a file | `wikibot.blood.file_usage("File:Example.jpg", 10)` |
 | Read Wikidata labels / descriptions / aliases / sitelinks | `wikibot.blood.wd_labels("Q42")`, `wd_descriptions("Q42")`, `wd_aliases("Q42")`, `wd_sitelinks("Q42")` |
 | Set a Wikidata label / description | `wikibot.blood.wd_set_label("Q42", "en", "Douglas Adams")`, `wikibot.blood.wd_set_description("Q42", "en", "English writer and humorist")` |
+| Compute retry delays / check retryable HTTP status | `wikibot.blood.retry_delay_ms(attempt, base_ms, max_ms)`, `wikibot.blood.retry_plan(attempts, base_ms, max_ms)`, `wikibot.blood.is_retryable_status(429)` |
+| Parse `Retry-After` / check replication lag | `wikibot.blood.retry_after_seconds("5")`, `wikibot.blood.maxlag_ok(lag, 5)` |
+| Target a wiki family (Wikipedia, Wikidata, Commons, Meta) | `wikibot.blood.wikipedia("en")`, `wikibot.blood.wikidata()`, `wikibot.blood.commons()`, `wikibot.blood.metawiki()` + `wikibot.blood.Wiki.LiveAt(site.api_base, ua, token)` |
+| Derive an API endpoint from a page URL | `wikibot.blood.api_base_from_page_url("https://test.wikipedia.org/wiki/Main_Page")` |
 | Test without a wiki | `provide { wikibot.blood.Wiki.Fake }` + a canned response |
 
 Every action declares `needs { wikibot.blood.Wiki }`, so your production code provides `Wiki.Live` (real HTTP) and your tests provide `Wiki.Fake` (canned responses). No token juggling just to read a page.
@@ -83,7 +87,7 @@ Package {
     deps: [
         Dep {
             name: "wikibot.blood"
-            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.8.0", path: "wikibot" }
+            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.9.0", path: "wikibot" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
@@ -111,7 +115,7 @@ blood run
 WIKI_API_BASE="https://commons.wikimedia.org/w/api.php" blood run
 ```
 
-`Wiki.Live` sends `User-Agent: wikibot.blood/0.8.0 (https://github.com/ItsNyoty/wikibot.blood)`. Wikimedia's User-Agent policy asks for a name, a version and a contact, so before editing on a real wiki set `WIKI_USER_AGENT` to identify your own bot:
+`Wiki.Live` sends `User-Agent: wikibot.blood/0.9.0 (https://github.com/ItsNyoty/wikibot.blood)`. Wikimedia's User-Agent policy asks for a name, a version and a contact, so before editing on a real wiki set `WIKI_USER_AGENT` to identify your own bot:
 
 ```sh
 WIKI_USER_AGENT="mybot/1.0 (https://example.org/mybot; me@example.org)" blood run
@@ -758,6 +762,80 @@ WIKI_API_BASE="https://www.wikidata.org/w/api.php" blood run
 
 **Not yet implemented (planned):** claims add/remove/change, qualifiers, references, ranks, SPARQL queries, and Lexeme/Form/Sense models. See [ROADMAP.md](ROADMAP.md).
 
+## Reliability & scale (v0.9)
+
+v0.9 adds pure resilience helpers in `reliability.blood` and multi-site / family helpers in `sites.blood`. Both modules are deterministic **pure functions**: no `Wiki` service, no network, no `needs`/`fails`. They are building blocks you call from your own request loop or layer; retries/backoff/maxlag are **not** yet wired into `Wiki.Live` (see [ROADMAP.md](ROADMAP.md)).
+
+### Retry, backoff, `Retry-After` and maxlag (`reliability.blood`)
+
+| You want to... | Write | Returns |
+|---|---|---|
+| Delay before retry `attempt` | `wikibot.blood.retry_delay_ms(attempt, base_ms, max_ms)` | `u64` (milliseconds) |
+| Delays for a whole retry plan | `wikibot.blood.retry_plan(attempts, base_ms, max_ms)` | `Vec<u64>` |
+| Is an HTTP status worth retrying? | `wikibot.blood.is_retryable_status(status)` | `bool` |
+| Parse a `Retry-After` header | `wikibot.blood.retry_after_seconds(value)` | `Option<u64>` (seconds) |
+| Is replication lag within `maxlag`? | `wikibot.blood.maxlag_ok(lag_seconds, maxlag_seconds)` | `bool` |
+
+- `retry_delay_ms(attempt, base_ms, max_ms)` returns `min(max_ms, base_ms * 2^(attempt - 1))`. `attempt` is 1-based; `attempt` 0 is treated like 1. Arithmetic is saturating: large attempt numbers clamp to `max_ms` instead of overflowing. A zero `base_ms` yields `0`, and when `max_ms < base_ms` the cap wins (`max_ms`).
+- `retry_plan(attempts, base_ms, max_ms)` returns the delays for attempts `1..=attempts` (for example `retry_plan(3, 1000, 60000)` is `[1000, 2000, 4000]`). `attempts == 0` yields an empty `Vec`.
+- `is_retryable_status(status)` is `true` for `408`, `429`, `500`, `502`, `503`, `504`, and `false` for every other code.
+- `retry_after_seconds(value)` parses an integer-seconds `Retry-After` header (surrounding whitespace and leading zeros allowed; `"0"` is `.Some(0)`). HTTP-date values, empty input, negatives, non-numeric or out-of-range values return `.None`.
+- `maxlag_ok(lag_seconds, maxlag_seconds)` is `lag_seconds <= maxlag_seconds` (MediaWiki only errors when lag exceeds maxlag); a negative lag is always ok.
+
+```rust
+// Exponential backoff plan: 1s, 2s, 4s, 8s, ... capped at 60s.
+let plan = wikibot.blood.retry_plan(5, 1000, 60000)     // [1000, 2000, 4000, 8000, 16000]
+let first = wikibot.blood.retry_delay_ms(1, 1000, 60000) // 1000
+let capped = wikibot.blood.retry_delay_ms(100, 1000, 60000) // 60000
+
+// Decide whether to retry an HTTP response and how long to wait.
+if wikibot.blood.is_retryable_status(429) {
+    match wikibot.blood.retry_after_seconds("5") {
+        .Some(secs) => std.sys.Stdio.eprintln("retry after ${secs}s")?,
+        .None => std.sys.Stdio.eprintln("no integer Retry-After; use backoff")?,
+    }
+}
+
+// Before a write, check replication lag against a 5s budget.
+let ok = wikibot.blood.maxlag_ok(lag_seconds, 5)
+```
+
+### Sites and families (`sites.blood`)
+
+| You want to... | Write | Returns |
+|---|---|---|
+| A Wikipedia site | `wikibot.blood.wikipedia("en")` | `wikibot.blood.WikiSite` (`name`, `api_base`) |
+| Wikidata | `wikibot.blood.wikidata()` | `wikibot.blood.WikiSite` |
+| Wikimedia Commons | `wikibot.blood.commons()` | `wikibot.blood.WikiSite` |
+| Meta-Wiki | `wikibot.blood.metawiki()` | `wikibot.blood.WikiSite` |
+| API endpoint from a page URL | `wikibot.blood.api_base_from_page_url(url)` | `str` |
+| Empty `WikiSite` placeholder | `wikibot.blood.WikiSite.new()` | `wikibot.blood.WikiSite` |
+
+- `WikiSite` is `{ name: str, api_base: str }` (derives `std.Json` and `std.Eq`; `wikibot.blood.WikiSite.new()` returns an empty placeholder with `""` fields).
+- `wikipedia(lang)` trims the language code and returns `name = "<lang>.wikipedia.org"`, `api_base = "https://<lang>.wikipedia.org/w/api.php"` (e.g. `wikipedia("  fr ")` → `fr.wikipedia.org`).
+- `wikidata()` → `www.wikidata.org`, `commons()` → `commons.wikimedia.org`, `metawiki()` → `meta.wikimedia.org`, each with `api_base = "https://<host>/w/api.php"`.
+- `api_base_from_page_url(url)` keeps the scheme and host and appends `/w/api.php`, so `https://test.wikipedia.org/wiki/Main_Page` → `https://test.wikipedia.org/w/api.php`; already-API URLs have their query string stripped (`https://en.wikipedia.org/w/api.php?action=query` → `https://en.wikipedia.org/w/api.php`); `/w/index.php?...` and host-only URLs collapse the same way; a scheme-relative `//host/...` URL is treated as `https:`; a schemeless input (no `://`) is returned unchanged (trimmed).
+
+Use a site object with `Wiki.LiveAt` to target a specific family without reading `WIKI_API_BASE`:
+
+```rust
+let site = wikibot.blood.wikipedia("en")
+provide { wikibot.blood.Wiki.LiveAt(site.api_base, "mybot/1.0 (me@example.org)", .None) } {
+    let content = wikibot.blood.page_content("Main Page") ?
+}
+
+// Or derive the endpoint from a wiki URL.
+let base = wikibot.blood.api_base_from_page_url("https://test.wikipedia.org/wiki/Main_Page")
+// "https://test.wikipedia.org/w/api.php"
+
+// Wikidata / Commons / Meta are one call each.
+let wd = wikibot.blood.wikidata()     // https://www.wikidata.org/w/api.php
+let c = wikibot.blood.commons()       // https://commons.wikimedia.org/w/api.php
+let meta = wikibot.blood.metawiki()   // https://meta.wikimedia.org/w/api.php
+```
+
+**Not yet implemented (planned):** wiring retries/backoff/`maxlag` into `Wiki.Live`, throttling/rate limiting, user-config-style configuration and logging, and a richer error taxonomy (`SpamblacklistError`, `CaptchaError`, readonly, rate limit). See [ROADMAP.md](ROADMAP.md).
+
 ## API shapes: title-string helpers
 
 The canonical API is a set of plain functions that take a **title string**: `page_content("Title")`, `page_info("Title")`, `page_revisions("Title", 10)`, `edit_page("Title", ...)`, and so on. There is no first-class `Page` object with methods; the `Page` struct is just a data model you can pass around or decode. This keeps every call explicit and easy to test with `Wiki.Fake`.
@@ -822,9 +900,9 @@ layer Wiki.MyFake: wikibot.blood.Wiki {
 }
 ```
 
-Then `provide { wikibot.blood.Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes — `Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`. The v0.4 tests add `Wiki.TokensFake` / `Wiki.TokensAnonFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthNoUserinfoFake` / `Wiki.AuthEmptyQueryFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), the pure OAuth tests in `oauth_tests.blood`, and `service_tests.blood` covering the default `Wiki.Fake` fixtures (`user_info`, `token("patrol"|"watch"|"rollback")`, unknown token types, `login_token`, `edit_token`). The v0.5 tests add `Wiki.PageActionFake` / `Wiki.PageActionMoveCheckFake` (`page_actions_tests.blood`), `Wiki.UsersFake` / `Wiki.UsersStaleTokenFake` (`users_tests.blood`) and `Wiki.WatchFake` (`watchlist_tests.blood`). The v0.6 tests are pure string tests: `wikitext_tests.blood` (52 tests for parsing links, categories, parameters, templates and sections) and `wikitext_ops_tests.blood` (44 tests for section extract/replace, substitution, cosmetic changes and line diff). The v0.7 tests add `Wiki.FilesFake` in `wikibot/files_tests.blood` (12 tests covering `file_info`, `file_url`, `file_history` continuation/limits, `upload_from_url`, `file_usage` and error mapping). The v0.8 tests add `Wiki.WikidataFake` in `wikibot/wikidata_tests.blood` (12 tests covering `wd_labels`, `wd_descriptions`, `wd_aliases`, `wd_sitelinks`, missing entities, `wd_set_label` / `wd_set_description` data + token, JSON value encoding, `bad-lang` / `no-entity` errors and API error mapping).
+Then `provide { wikibot.blood.Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes — `Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`. The v0.4 tests add `Wiki.TokensFake` / `Wiki.TokensAnonFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthNoUserinfoFake` / `Wiki.AuthEmptyQueryFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), the pure OAuth tests in `oauth_tests.blood`, and `service_tests.blood` covering the default `Wiki.Fake` fixtures (`user_info`, `token("patrol"|"watch"|"rollback")`, unknown token types, `login_token`, `edit_token`). The v0.5 tests add `Wiki.PageActionFake` / `Wiki.PageActionMoveCheckFake` (`page_actions_tests.blood`), `Wiki.UsersFake` / `Wiki.UsersStaleTokenFake` (`users_tests.blood`) and `Wiki.WatchFake` (`watchlist_tests.blood`). The v0.6 tests are pure string tests: `wikitext_tests.blood` (52 tests for parsing links, categories, parameters, templates and sections) and `wikitext_ops_tests.blood` (44 tests for section extract/replace, substitution, cosmetic changes and line diff). The v0.7 tests add `Wiki.FilesFake` in `wikibot/files_tests.blood` (12 tests covering `file_info`, `file_url`, `file_history` continuation/limits, `upload_from_url`, `file_usage` and error mapping). The v0.8 tests add `Wiki.WikidataFake` in `wikibot/wikidata_tests.blood` (12 tests covering `wd_labels`, `wd_descriptions`, `wd_aliases`, `wd_sitelinks`, missing entities, `wd_set_label` / `wd_set_description` data + token, JSON value encoding, `bad-lang` / `no-entity` errors and API error mapping). The v0.9 tests are pure (no `Wiki` layer): `wikibot/reliability_tests.blood` (26 tests for `retry_delay_ms`, `retry_plan`, `is_retryable_status`, `retry_after_seconds` and `maxlag_ok`) and `wikibot/sites_tests.blood` (15 tests for `WikiSite`, `wikipedia`, `wikidata`, `commons`, `metawiki` and `api_base_from_page_url`).
 
-At v0.8 the suite picks 281 tests under `blood test --engine vm`: all 281 pass. (The earlier two VM `page_content` failures were a malformed fake fixture and were fixed.)
+At v0.9 the suite picks 322 tests under `blood test --engine vm`: all 322 pass. (The earlier two VM `page_content` failures were a malformed fake fixture and were fixed.)
 
 ## Models
 
@@ -866,8 +944,9 @@ At v0.8 the suite picks 281 tests under `blood test --engine vm`: all 281 pass. 
 | `wikibot.blood.Description` | `lang`, `value` (one Wikidata description from `wd_descriptions`; derives `std.Json`, `std.Eq`; has `Description.new()`) |
 | `wikibot.blood.Alias` | `lang`, `value` (one Wikidata alias from `wd_aliases`; derives `std.Json`, `std.Eq`; has `Alias.new()`) |
 | `wikibot.blood.Sitelink` | `site`, `title` (one Wikidata sitelink from `wd_sitelinks`; derives `std.Json`, `std.Eq`; has `Sitelink.new()`) |
+| `wikibot.blood.WikiSite` | `name`, `api_base` (a site/family from `sites.blood`; derives `std.Json`, `std.Eq`; has `WikiSite.new()`) |
 
-The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. `UserInfo` (v0.4) also derives `std.Json` and `std.Eq` and has `wikibot.blood.UserInfo.new()`; `OAuth1Credentials` derives `std.Eq` and is built as a struct literal. The v0.6 wikitext models (`Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`, `DiffLine`) are pure data structs that all derive `std.Json` and `std.Eq`; the six scanner models in `wikitext.blood` each have a `.new()` constructor (e.g. `wikibot.blood.Section.new()`), while `DiffLine` has no `.new()`. The v0.7 file models (`wikibot.blood.FileInfo`, `wikibot.blood.FileRevision`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor (`wikibot.blood.FileInfo.new()`, `wikibot.blood.FileRevision.new()`). The v0.8 Wikidata models (`wikibot.blood.Label`, `wikibot.blood.Description`, `wikibot.blood.Alias`, `wikibot.blood.Sitelink`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor (`Label.new()`, `Description.new()`, `Alias.new()`, `Sitelink.new()`). So you can decode API responses yourself with `std.json.decode`.
+The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. `UserInfo` (v0.4) also derives `std.Json` and `std.Eq` and has `wikibot.blood.UserInfo.new()`; `OAuth1Credentials` derives `std.Eq` and is built as a struct literal. The v0.6 wikitext models (`Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`, `DiffLine`) are pure data structs that all derive `std.Json` and `std.Eq`; the six scanner models in `wikitext.blood` each have a `.new()` constructor (e.g. `wikibot.blood.Section.new()`), while `DiffLine` has no `.new()`. The v0.7 file models (`wikibot.blood.FileInfo`, `wikibot.blood.FileRevision`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor (`wikibot.blood.FileInfo.new()`, `wikibot.blood.FileRevision.new()`). The v0.8 Wikidata models (`wikibot.blood.Label`, `wikibot.blood.Description`, `wikibot.blood.Alias`, `wikibot.blood.Sitelink`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor (`Label.new()`, `Description.new()`, `Alias.new()`, `Sitelink.new()`). The v0.9 `wikibot.blood.WikiSite` model (`sites.blood`) derives `std.Json` and `std.Eq` and has `WikiSite.new()`. So you can decode API responses yourself with `std.json.decode`.
 
 ## Errors
 

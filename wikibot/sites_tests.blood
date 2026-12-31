@@ -1,0 +1,85 @@
+namespace wikibot.blood
+
+// Tests for sites.blood: multi-site / family helpers and page URL -> API base.
+
+test "sites: wikipedia(en) fields" {
+    let site = wikipedia("en")
+    assert site.name == "en.wikipedia.org"
+    assert site.api_base == "https://en.wikipedia.org/w/api.php"
+}
+
+test "sites: wikipedia(de) fields" {
+    let site = wikipedia("de")
+    assert site.name == "de.wikipedia.org"
+    assert site.api_base == "https://de.wikipedia.org/w/api.php"
+}
+
+test "sites: wikipedia trims language code" {
+    let site = wikipedia("  fr ")
+    assert site.name == "fr.wikipedia.org"
+    assert site.api_base == "https://fr.wikipedia.org/w/api.php"
+}
+
+test "sites: wikidata fields" {
+    let site = wikidata()
+    assert site.name == "www.wikidata.org"
+    assert site.api_base == "https://www.wikidata.org/w/api.php"
+}
+
+test "sites: commons fields" {
+    let site = commons()
+    assert site.name == "commons.wikimedia.org"
+    assert site.api_base == "https://commons.wikimedia.org/w/api.php"
+}
+
+test "sites: metawiki fields" {
+    let site = metawiki()
+    assert site.name == "meta.wikimedia.org"
+    assert site.api_base == "https://meta.wikimedia.org/w/api.php"
+}
+
+test "sites: WikiSite.new defaults are empty" {
+    let site = WikiSite.new()
+    assert site.name == ""
+    assert site.api_base == ""
+}
+
+test "sites: api_base_from_page_url converts test.wikipedia page URL" {
+    let base = api_base_from_page_url("https://test.wikipedia.org/wiki/Main_Page")
+    assert base == "https://test.wikipedia.org/w/api.php"
+}
+
+test "sites: api_base_from_page_url converts en.wikipedia page URL" {
+    let base = api_base_from_page_url("https://en.wikipedia.org/wiki/Blood")
+    assert base == "https://en.wikipedia.org/w/api.php"
+}
+
+test "sites: api_base_from_page_url strips query from existing api.php URL" {
+    let base = api_base_from_page_url("https://en.wikipedia.org/w/api.php?action=query&format=json")
+    assert base == "https://en.wikipedia.org/w/api.php"
+}
+
+test "sites: api_base_from_page_url keeps http scheme" {
+    let base = api_base_from_page_url("http://example.org/wiki/Home")
+    assert base == "http://example.org/w/api.php"
+}
+
+test "sites: api_base_from_page_url handles /w/ paths" {
+    let base = api_base_from_page_url("https://commons.wikimedia.org/w/index.php?title=File:Example.jpg")
+    assert base == "https://commons.wikimedia.org/w/api.php"
+}
+
+test "sites: api_base_from_page_url handles host without path" {
+    let base = api_base_from_page_url("https://www.wikidata.org")
+    assert base == "https://www.wikidata.org/w/api.php"
+}
+
+test "sites: api_base_from_page_url prefixes https on scheme-relative URL" {
+    let base = api_base_from_page_url("//en.wikipedia.org/wiki/Blood")
+    assert base == "https://en.wikipedia.org/w/api.php"
+}
+
+test "sites: api_base_from_page_url returns schemeless input unchanged" {
+    let base = api_base_from_page_url("en.wikipedia.org/wiki/Blood")
+    assert base == "en.wikipedia.org/wiki/Blood"
+}

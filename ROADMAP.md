@@ -9,7 +9,7 @@ Repo: https://github.com/ItsNyoty/wikibot.blood · Wiki: https://github.com/ItsN
 - Small, composable helpers over the `Wiki` service (GET + form POST).
 - Track Blood pre-alpha (0.0.28) — no back-compat guarantees before 1.0.
 
-**Current version:** 0.8.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
+**Current version:** 0.9.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
 
 ---
 
@@ -197,7 +197,7 @@ Goal: let bots inspect files, list file history and usage, and upload files from
 
 ---
 
-## v0.8.0 — Wikidata / Lexemes (shipped, partial — current)
+## v0.8.0 — Wikidata / Lexemes (shipped, partial)
 
 Goal: let bots read Wikidata entity terms and set labels/descriptions. All functions below declare `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`; call with `Wiki.LiveAt("https://www.wikidata.org/w/api.php", ua, token)` or set `WIKI_API_BASE` to Wikidata's API endpoint.
 
@@ -218,16 +218,28 @@ Goal: let bots read Wikidata entity terms and set labels/descriptions. All funct
 
 ---
 
-## v0.9 — Reliability & scale (planned, next)
+## v0.9.0 — Reliability & scale (shipped, partial — current)
 
-- ⬜ `maxlag`, retry/backoff, throttling/rate limiting
-- ⬜ Multi-site / family objects (replace the single `WIKI_API_BASE` assumption)
-- ⬜ Logging, configuration (user-config-style)
-- ⬜ Error taxonomy: `UserBlocked`, `SpamblacklistError`, `CaptchaError`, readonly
+Goal: give bots reusable resilience building blocks and multi-site helpers without tying them to the single `WIKI_API_BASE` default. The new modules are pure (`needs` no `Wiki`, no `fails`); the retry helpers are not yet wired into `Wiki.Live`.
+
+- ✅ **Retry / backoff helpers (`reliability.blood`, pure)** — `retry_delay_ms(attempt, base_ms, max_ms) -> u64` (exponential `min(max_ms, base_ms * 2^(attempt - 1))`; `attempt` 0 treated like 1; saturating, zero base → 0, `max_ms < base_ms` → `max_ms`) and `retry_plan(attempts, base_ms, max_ms) -> Vec<u64>` (delays for attempts `1..=attempts`; `attempts == 0` → empty `Vec`).
+- ✅ **Retryable status + `Retry-After` (`reliability.blood`, pure)** — `is_retryable_status(status: u16) -> bool` (true for 408, 429, 500, 502, 503, 504) and `retry_after_seconds(value: str) -> Option<u64>` (integer-seconds `Retry-After`, trims whitespace and accepts leading zeros; HTTP-date, empty, negative, non-numeric or out-of-range → `.None`).
+- ✅ **maxlag check (`reliability.blood`, pure)** — `maxlag_ok(lag_seconds: i64, maxlag_seconds: i64) -> bool` (`lag <= maxlag`; negative lag is ok).
+- ✅ **Multi-site / family helpers (`sites.blood`, pure)** — `WikiSite { name, api_base }` + `WikiSite.new()`; `wikipedia(lang) -> WikiSite` (trims `lang`, `https://<lang>.wikipedia.org/w/api.php`), `wikidata()`, `commons()`, `metawiki()`.
+- ✅ **API endpoint from page URL (`sites.blood`, pure)** — `api_base_from_page_url(url) -> str`: `https://test.wikipedia.org/wiki/Main_Page` → `https://test.wikipedia.org/w/api.php`; strips the query from `/w/api.php` URLs; `//host/...` becomes `https://host/...`; schemeless input is returned unchanged.
+- ✅ **Use with `Wiki.LiveAt`** — `provide { wikibot.blood.Wiki.LiveAt(site.api_base, user_agent, token) }` targets a site without reading `WIKI_API_BASE`.
+- ✅ **Docs** — README ("Reliability & scale (v0.9)"), SKILL and ROADMAP updated; `WikiSite` listed in models; version bumped to `0.9.0` in both `package.blood` files; dependency tag examples use `v0.9.0`; `DEFAULT_USER_AGENT` is `wikibot.blood/0.9.0 (https://github.com/ItsNyoty/wikibot.blood)`.
+- ✅ **Tests** — `reliability_tests.blood` (26 tests) and `sites_tests.blood` (15 tests), both pure with no fake layer; full suite 322 picked / 322 pass under `blood test --engine vm`.
+- ⬜ Wire retries / backoff / `maxlag` into `Wiki.Live` (still planned)
+- ⬜ Throttling / rate limiter (still planned)
+- ⬜ User-config-style configuration + logging (still planned)
+- ⬜ Richer error taxonomy: `SpamblacklistError`, `CaptchaError`, readonly, rate limit (still planned)
+
+**Acceptance:** pure retry/backoff/Retry-After/maxlag helpers and site/family helpers work with tests; wiring them into `Wiki.Live`, throttling, config/logging and the expanded error taxonomy remain for a later milestone. 🟡
 
 ---
 
-## v1.0 — Parity & polish (planned)
+## v1.0 — Parity & polish (planned, next)
 
 - ⬜ Timestamps, hashing/simhash, dump reading (`XmlDumpPageGenerator`)
 - ⬜ ProofreadPage (Wikisource)
@@ -246,6 +258,6 @@ Goal: let bots read Wikidata entity terms and set labels/descriptions. All funct
 ## Constraints / notes
 
 - Blood is pre-alpha (0.0.28): expect syntax churn; pin `toolchain` in `package.blood`.
-- Windows native tests need Clang + MSVC; VM is the fallback (all 281 tests pass under `blood test --engine vm`; the earlier two `page_content` failures were a malformed fake fixture and were fixed).
+- Windows native tests need Clang + MSVC; VM is the fallback (all 322 tests pass under `blood test --engine vm`; the earlier two `page_content` failures were a malformed fake fixture and were fixed).
 - Building on the library: Blood has no `import`/`use`; consumers declare the `Dep` + grants, provide a `Wiki` layer, and prefix every library item with `wikibot.blood.`. Wrappers, own packages on top, custom `Wiki` layers and model wrappers are documented in README and SKILL ("Building on wikibot.blood").
 - Focus on the library; do not copy pywikibot's `scripts/` bot layer — offer examples instead.

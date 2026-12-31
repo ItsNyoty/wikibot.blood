@@ -1,0 +1,71 @@
+namespace wikibot.blood
+
+// Multi-site / family helpers so bots are not tied to the single default
+// WIKI_API_BASE. All functions here are pure: no Wiki service is needed.
+
+/// A MediaWiki site: a short name plus its API endpoint.
+@derive(std.Json, std.Eq)
+pub struct WikiSite {
+    pub name: str,
+    pub api_base: str,
+}
+
+/// Creates an empty `WikiSite` placeholder.
+pub fn WikiSite.new() -> WikiSite {
+    WikiSite { name: "", api_base: "" }
+}
+
+/// Returns the `lang` Wikipedia site (for example `en` -> en.wikipedia.org).
+pub fn wikipedia(lang: str) -> WikiSite {
+    let code = lang.trim().clone()
+    WikiSite {
+        name: "${code}.wikipedia.org",
+        api_base: "https://${code}.wikipedia.org/w/api.php",
+    }
+}
+
+/// Returns the Wikidata site.
+pub fn wikidata() -> WikiSite {
+    WikiSite {
+        name: "www.wikidata.org",
+        api_base: "https://www.wikidata.org/w/api.php",
+    }
+}
+
+/// Returns the Wikimedia Commons site.
+pub fn commons() -> WikiSite {
+    WikiSite {
+        name: "commons.wikimedia.org",
+        api_base: "https://commons.wikimedia.org/w/api.php",
+    }
+}
+
+/// Returns the Meta-Wiki site.
+pub fn metawiki() -> WikiSite {
+    WikiSite {
+        name: "meta.wikimedia.org",
+        api_base: "https://meta.wikimedia.org/w/api.php",
+    }
+}
+
+/// Converts a wiki page URL into its API endpoint (`scheme://host/w/api.php`).
+/// A URL already pointing at `/w/api.php` has its query stripped.
+pub fn api_base_from_page_url(url: str) -> str {
+    let t = url.trim().clone()
+    let raw: str = if t.starts_with("//") { "https:$t" } else { t.clone() }
+    let scheme_end: Option<u64> = try {
+        .Some(raw.find("://") ?)
+    } catch {
+        std.NotFound { .. } => .None,
+    }
+    match scheme_end {
+        .Some(pos) => {
+            let after = pos + 3
+            let rest = raw[after..raw.len()]
+            let slash: u64 = rest.find("/") ?? rest.len()
+            let scheme_host = raw[0..after + slash].clone()
+            "$scheme_host/w/api.php"
+        },
+        .None => raw,
+    }
+}

@@ -1,0 +1,64 @@
+namespace wikibot.blood
+
+// Pure retry, exponential backoff, rate-limit and maxlag helpers for bots.
+// No Wiki service or effects are needed; every function is deterministic.
+
+/// Returns the delay in milliseconds before retry number `attempt` (1-based).
+///
+/// The delay is `base_ms * 2^(attempt - 1)`, capped at `max_ms`. Arithmetic is
+/// saturating: as soon as doubling would exceed `max_ms` the cap is returned, so
+/// large attempt numbers cannot overflow. `attempt` 0 is treated like 1. When
+/// `max_ms < base_ms` the cap wins and `max_ms` is returned; a zero base gives 0.
+pub fn retry_delay_ms(attempt: u64, base_ms: u64, max_ms: u64) -> u64 {
+    if max_ms < base_ms { return max_ms }
+    if base_ms == 0 { return 0 }
+    let steps: u64 = if attempt <= 1 { 0 } else { attempt - 1 }
+    let delay: u64 = base_ms
+    for _ in 0..steps {
+        if delay >= max_ms { return max_ms }
+        if delay > max_ms - delay { return max_ms }
+        delay = delay * 2
+    }
+    delay
+}
+
+/// Returns the backoff plan for `attempts` retries: the delays produced by
+/// `retry_delay_ms` for attempts `1..=attempts`. `attempts` 0 yields an empty list.
+pub fn retry_plan(attempts: u64, base_ms: u64, max_ms: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    for i in 0..attempts {
+        out.push(retry_delay_ms(i + 1, base_ms, max_ms))
+    }
+    out
+}
+
+/// Returns true for HTTP status codes worth retrying: 408, 429, 500, 502, 503, 504.
+pub fn is_retryable_status(status: u16) -> bool {
+    status == 408 || status == 429 || status == 500 || status == 502 || status == 503 || status == 504
+}
+
+/// Parses a `Retry-After` header value given as a non-negative integer number
+/// of seconds. Surrounding whitespace and leading zeros are accepted; an
+/// HTTP-date, empty, negative, non-numeric or out-of-range value gives `None`.
+pub fn retry_after_seconds(value: str) -> Option<u64> {
+    let t = value.trim()
+    if t.is_empty() { return .None }
+    for i in 0..t.len() {
+        let b = t.byte(i)
+        if b < 48 || b > 57 { return .None }
+    }
+    let secs = try {
+        std.num.parse_u64(t) ?
+    } catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow {} => return .None,
+    }
+    .Some(secs)
+}
+
+/// Returns true when replication lag is within the allowed maximum
+/// (MediaWiki maxlag semantics: the wiki errors only when lag exceeds maxlag).
+/// A negative lag is always ok.
+pub fn maxlag_ok(lag_seconds: i64, maxlag_seconds: i64) -> bool {
+    lag_seconds <= maxlag_seconds
+}
