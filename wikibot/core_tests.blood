@@ -1,3 +1,5 @@
+namespace wikibot.blood
+
 // Tests for wikibot.blood core: constructors, label helpers, url building,
 // list/revision lookup, and JSON decoding of canned MediaWiki responses.
 

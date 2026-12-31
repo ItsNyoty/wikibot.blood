@@ -1,3 +1,5 @@
+namespace wikibot.blood
+
 // Convenience builders over `Wiki.request` for MediaWiki list and query
 // endpoints: search, prefixsearch, allpages, random and batched page info.
 

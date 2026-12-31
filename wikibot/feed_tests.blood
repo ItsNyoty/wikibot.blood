@@ -1,3 +1,5 @@
+namespace wikibot.blood
+
 // Tests for feed.blood: recent_changes, new_pages, log_events, user_contribs.
 // Each test provides `Wiki.FeedFake`, an in-memory fake that returns canned
 // MediaWiki JSON (with continuation on the first page) so no network is needed.

@@ -1,3 +1,5 @@
+namespace wikibot.blood
+
 // MediaWiki data models. All API response shapes are `@derive(std.Json)`.
 
 /// A page on a MediaWiki site.

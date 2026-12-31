@@ -1,3 +1,5 @@
+namespace wikibot.blood
+
 // Continuation support for MediaWiki list queries.
 // MediaWiki returns a `continue` object like {"continue":"||","sroffset":10};
 // pass all of its pairs back on the next request to get the next page.

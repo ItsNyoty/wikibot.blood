@@ -1,3 +1,5 @@
+namespace wikibot.blood
+
 // Tests for rest.blood: page_content, edit_token, edit_page, create_page.
 // Each test provides `Wiki.TestFake`, an in-memory fake that returns canned
 // MediaWiki JSON so no network is needed.

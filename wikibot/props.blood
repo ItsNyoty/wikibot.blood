@@ -1,3 +1,5 @@
+namespace wikibot.blood
+
 // Prop-based queries on a single page title: page props, langlinks,
 // external links and coordinates. Each follows MediaWiki continuation when the
 // prop may be split across responses.

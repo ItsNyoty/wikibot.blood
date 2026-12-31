@@ -1,3 +1,5 @@
+namespace wikibot.blood
+
 // Graph queries: list pages by category, template, links, and file usage,
 // plus pure helpers for combining and filtering page lists.
 

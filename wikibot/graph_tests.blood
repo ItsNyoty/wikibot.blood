@@ -1,3 +1,5 @@
+namespace wikibot.blood
+
 // Tests for graph.blood: category members, embedded-in, backlinks, links-here,
 // image usage, continuation/limit handling, and pure page-set helpers.
 

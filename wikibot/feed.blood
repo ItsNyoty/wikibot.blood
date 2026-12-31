@@ -1,3 +1,5 @@
+namespace wikibot.blood
+
 // Feed and activity list queries over `Wiki.request`:
 // recent changes, new pages, log events and user contributions.
 
