@@ -312,18 +312,20 @@ if user.blocked {
 
 ### Session cookie jar
 
-`wikibot.blood.new_cookie_jar()` creates a shared, mutex-protected `http.CookieJar` for `http.Client.Cookies`, so cookies set by `login` persist across later requests. It is linear: create it once, provide it alongside `wikibot.blood.Wiki.Live`, and release it afterwards:
+`wikibot.blood.new_cookie_jar()` creates a shared, mutex-protected `http.CookieJar` for `http.Client.Cookies`, so cookies set by `login` persist across later requests. It is linear: create it inside a `provide { std.sys.Host }` block (which supplies `std.sys.Random`), `defer` its release, then provide it alongside `wikibot.blood.Wiki.Live`:
 
 ```rust
-let jar = wikibot.blood.new_cookie_jar() ?
-provide { http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys } {
-    let result = wikibot.blood.login(.Bot { username: "MyName@mybot", bot_password: "secret" }) ?
-    // later calls in the same session send the login cookies
+provide { std.sys.Host } {
+    let jar = wikibot.blood.new_cookie_jar() ?
+    defer std.sync.Shared.release_mutex(move jar)
+    provide { http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, tls.awslc.Live, tls.awslc.Sys } {
+        let result = wikibot.blood.login(.Bot { username: "MyName@mybot", bot_password: "secret" }) ?
+        // later calls in the same session send the login cookies
+    }
 }
-std.sync.Shared.release_mutex(move jar)
 ```
 
-`new_cookie_jar()` declares `needs { std.sys.Random } fails { std.sys.IoError }`. After the `provide` block ends, release the mutex with `std.sync.Shared.release_mutex(move jar)`.
+`new_cookie_jar()` declares `needs { std.sys.Random } fails { std.sys.IoError }`. `defer std.sync.Shared.release_mutex(move jar)` releases the mutex on every exit path, including errors raised by `?`.
 
 ### Token types
 
@@ -412,12 +414,14 @@ let header = wikibot.blood.oauth1_signed_header(
 `wikibot.blood.Wiki.AutoRelogin(method)` is a forwarding layer that wraps another `Wiki` layer. When a response body carries a MediaWiki API error code `notloggedin`, `assertuserfailed` or `assertbotfailed`, the layer calls `login(method)` once through the enclosing layer; if that login returns `.LoggedIn`, it retries the original request **once** and returns the retry's response. If login returns `.Failed` or `.NeedsInteraction`, or raises any error while logging in, the original error response is returned unchanged, and no loop is attempted. Successful requests and other errors (for example `blocked`) pass through without logging in.
 
 ```rust
-let jar = wikibot.blood.new_cookie_jar() ?
-provide { wikibot.blood.Wiki.AutoRelogin(.Bot { username: "MyName@mybot", bot_password: "secret" }), http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys } {
-    let content = wikibot.blood.page_content("Main Page") ?
-    // on notloggedin/assertuserfailed/assertbotfailed, AutoRelogin logs in and retries once
+provide { std.sys.Host } {
+    let jar = wikibot.blood.new_cookie_jar() ?
+    defer std.sync.Shared.release_mutex(move jar)
+    provide { wikibot.blood.Wiki.AutoRelogin(.Bot { username: "MyName@mybot", bot_password: "secret" }), http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, tls.awslc.Live, tls.awslc.Sys } {
+        let content = wikibot.blood.page_content("Main Page") ?
+        // on notloggedin/assertuserfailed/assertbotfailed, AutoRelogin logs in and retries once
+    }
 }
-std.sync.Shared.release_mutex(move jar)
 ```
 
 - `AutoRelogin` declares `needs { Wiki }` (the inner layer) and `fails { WikiError }`; it works with any inner `Wiki` layer, including `Wiki.Live`, `Wiki.LiveAt` or `Wiki.LiveConfig`.

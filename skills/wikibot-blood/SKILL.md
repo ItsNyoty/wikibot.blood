@@ -767,34 +767,34 @@ provide { wikibot.blood.Wiki.LiveConfig(cfg), http.ClientFetch(http.ClientFetchC
 ```rust
 // Layers as in the first script, with Wiki.Live wrapped by AutoRelogin (outer)
 // and/or Throttled; both forward to the inner Wiki layer supplied in the block.
-let jar = wikibot.blood.new_cookie_jar() ?
-provide {
-    wikibot.blood.Wiki.AutoRelogin(.Bot { username: "MyName@mybot", bot_password: "secret" }),
-    http.Client.Cookies(jar),
-    wikibot.blood.Wiki.Live,
-    http.ClientFetch(http.ClientFetchConfig.default()),
-    http.DnsLookup,
-    std.sys.Host,
-    tls.awslc.Live,
-    tls.awslc.Sys,
-} {
-    let content = wikibot.blood.page_content("Main Page") ?
-}
-std.sync.Shared.release_mutex(move jar)
+provide { std.sys.Host } {
+    let jar = wikibot.blood.new_cookie_jar() ?
+    defer std.sync.Shared.release_mutex(move jar)
+    provide {
+        wikibot.blood.Wiki.AutoRelogin(.Bot { username: "MyName@mybot", bot_password: "secret" }),
+        http.Client.Cookies(jar),
+        wikibot.blood.Wiki.Live,
+        http.ClientFetch(http.ClientFetchConfig.default()),
+        http.DnsLookup,
+        tls.awslc.Live,
+        tls.awslc.Sys,
+    } {
+        let content = wikibot.blood.page_content("Main Page") ?
+    }
 
-// Shared sliding limiter (independent of the AutoRelogin example above):
-let limiter = wikibot.blood.new_rate_limiter(500)  // at least 500 ms between request starts
-provide {
-    wikibot.blood.Wiki.Throttled(limiter),
-    wikibot.blood.Wiki.Live,
-    http.ClientFetch(http.ClientFetchConfig.default()),
-    http.DnsLookup,
-    std.sys.Host,
-    tls.awslc.Live,
-    tls.awslc.Sys,
-} {
-    // requests are throttled by the shared limiter; retries/maxlag/log-free
-    // OAuth1/bearer come from Wiki.Live's environment config
+    // Shared sliding limiter (independent of the AutoRelogin example above):
+    let limiter = wikibot.blood.new_rate_limiter(500)  // at least 500 ms between request starts
+    provide {
+        wikibot.blood.Wiki.Throttled(limiter),
+        wikibot.blood.Wiki.Live,
+        http.ClientFetch(http.ClientFetchConfig.default()),
+        http.DnsLookup,
+        tls.awslc.Live,
+        tls.awslc.Sys,
+    } {
+        // requests are throttled by the shared limiter; retries/maxlag/log-free
+        // OAuth1/bearer come from Wiki.Live's environment config
+    }
 }
 ```
 
@@ -1028,18 +1028,20 @@ if user.blocked {                             // blockid > 0 or blockedby presen
 
 ### Session cookie jar (v0.4)
 
-`wikibot.blood.new_cookie_jar()` creates a linear `std.sync.Shared<std.sync.Mutex<http.CookieJar>>` (`needs { std.sys.Random } fails { std.sys.IoError }`). Create it once, provide it alongside `wikibot.blood.Wiki.Live`, and release the mutex afterwards:
+`wikibot.blood.new_cookie_jar()` creates a linear `std.sync.Shared<std.sync.Mutex<http.CookieJar>>` (`needs { std.sys.Random } fails { std.sys.IoError }`). Create it inside `provide { std.sys.Host }` (for `std.sys.Random`), `defer` its release, and provide it alongside `wikibot.blood.Wiki.Live`:
 
 ```rust
-let jar = wikibot.blood.new_cookie_jar() ?
-provide { http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys } {
-    let result = wikibot.blood.login(.Bot { username: "MyName@mybot", bot_password: "secret" }) ?
-    // subsequent requests in this provide block reuse the session cookies
+provide { std.sys.Host } {
+    let jar = wikibot.blood.new_cookie_jar() ?
+    defer std.sync.Shared.release_mutex(move jar)
+    provide { http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, tls.awslc.Live, tls.awslc.Sys } {
+        let result = wikibot.blood.login(.Bot { username: "MyName@mybot", bot_password: "secret" }) ?
+        // subsequent requests in this provide block reuse the session cookies
+    }
 }
-std.sync.Shared.release_mutex(move jar)
 ```
 
-Because the jar is linear, you cannot create it in one function and ignore it: either pass it into `provide { http.Client.Cookies(jar), ... }` (which consumes it) and release after, or thread it through your own signatures.
+Because the jar is linear, you cannot create it in one function and ignore it: either pass it into `provide { http.Client.Cookies(jar), ... }` (which consumes it) and release it with `defer std.sync.Shared.release_mutex(move jar)` inside a `provide { std.sys.Host }` block, or thread it through your own signatures.
 
 ### Token types (v0.4)
 
@@ -1115,12 +1117,14 @@ let header = wikibot.blood.oauth1_header(
 `wikibot.blood.Wiki.AutoRelogin(method: LoginMethod)` is a forwarding layer that wraps another `Wiki` layer. When a response body carries a MediaWiki API error code `notloggedin`, `assertuserfailed` or `assertbotfailed`, it calls `login(method)` once through the enclosing layer; if login returns `.LoggedIn`, it retries the original request **once** and returns the retry's response. If login returns `.Failed` or `.NeedsInteraction`, or raises any error while logging in, the **original error response is returned unchanged** and no loop is attempted. Successful requests and other errors (for example `blocked`) pass through without logging in. Declares `needs { Wiki } fails { WikiError }`; works with any inner `Wiki` layer (`Wiki.Live`, `Wiki.LiveAt`, `Wiki.LiveConfig`, a fake).
 
 ```rust
-let jar = wikibot.blood.new_cookie_jar() ?
-provide { wikibot.blood.Wiki.AutoRelogin(.Bot { username: "MyName@mybot", bot_password: "secret" }), http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys } {
-    let content = wikibot.blood.page_content("Main Page") ?
-    // on notloggedin/assertuserfailed/assertbotfailed, AutoRelogin logs in and retries once
+provide { std.sys.Host } {
+    let jar = wikibot.blood.new_cookie_jar() ?
+    defer std.sync.Shared.release_mutex(move jar)
+    provide { wikibot.blood.Wiki.AutoRelogin(.Bot { username: "MyName@mybot", bot_password: "secret" }), http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, tls.awslc.Live, tls.awslc.Sys } {
+        let content = wikibot.blood.page_content("Main Page") ?
+        // on notloggedin/assertuserfailed/assertbotfailed, AutoRelogin logs in and retries once
+    }
 }
-std.sync.Shared.release_mutex(move jar)
 ```
 
 - **A cookie jar is required** (`new_cookie_jar()` + `http.Client.Cookies(jar)`) or the re-login cookies are not stored and the single retry is typically anonymous again.
