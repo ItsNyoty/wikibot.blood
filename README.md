@@ -33,7 +33,7 @@ Pywikibot is powerful but has a steep learning curve: you juggle `Site`, `Page`,
 | Log in as a bot | `wikibot.blood.login(.Bot { username: "User@botname", bot_password })` |
 | Log in with a 2FA code | `wikibot.blood.login_2fa(.User { username, password }, "123456")` |
 | Check who is logged in / whether blocked | `wikibot.blood.user_info()`, `wikibot.blood.is_logged_in()`, `wikibot.blood.require_login()` |
-| Keep login cookies across requests | `wikibot.blood.new_cookie_jar()` + `provide { http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.Client.Live, tls.awslc.Sys, tls.awslc.Live }` |
+| Keep login cookies across requests | `wikibot.blood.new_cookie_jar()` + `provide { http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys }` |
 | Re-login automatically on an expired session | `wikibot.blood.Wiki.AutoRelogin(method)` forwarding layer (needs an inner `Wiki` layer and a cookie jar) |
 | Use an OAuth 2.0 bearer token | set `WIKI_ACCESS_TOKEN` (or `wikibot.blood.oauth2_header(token)`) |
 | Use OAuth 1.0a in `Wiki.Live` | set all four `WIKI_OAUTH1_*` variables (consumer key/secret, access token/secret); requests are signed automatically and OAuth 1.0a takes precedence over `WIKI_ACCESS_TOKEN` |
@@ -84,11 +84,11 @@ Blood has no imports: a dependency's public items are written with the package n
 ```rust
 namespace mywiki
 
-/// Fetch the wikitext of "Blood (programming language)" and print its first line.
-pub fn main() -> u8 {
-    provide { wikibot.blood.Wiki.Live, http.Client.Live, tls.awslc.Sys, tls.awslc.Live } {
-        let content = wikibot.blood.page_content("Blood (programming language)") ?
-        std.sys.Stdio.write_out(content.text.to_str()? as [u8]) ?
+/// Fetch the wikitext of "Blood" and print it.
+pub fn main() -> u8 fails { wikibot.blood.WikiError, std.json.Bad, std.sys.IoError } {
+    provide { wikibot.blood.Wiki.Live, http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys } {
+        let content = wikibot.blood.page_content("Blood") ?
+        std.sys.Stdio.write_out(std.bytes.of_str(content.text)) ?
     }
     0
 }
@@ -106,16 +106,18 @@ Package {
             source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v1.0.0", path: "wikibot" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
         Dep { name: "tls.awslc", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] }
     ]
     grants: [
         Grant { source: .Blood, via: ["wikibot.blood", "http", "schedule"], caps: [.Clock] }
-        Grant { source: .Blood, via: ["wikibot.blood", "http"], caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Grant { source: .Blood, via: ["wikibot.blood", "http", "tls.io"], caps: [.Fs, .Net] }
     ]
 }
 ```
+
+`http` is a direct dependency because the code names `http.ClientFetch` and `http.DnsLookup` in `provide`; do **not** add a separate `Grant { via: ["wikibot.blood", "http"] }` - a direct dependency's authority stays on its `Dep` edge.
 
 Then:
 
@@ -142,7 +144,7 @@ WIKI_USER_AGENT="mybot/1.0 (https://example.org/mybot; me@example.org)" blood ru
 For explicit configuration, provide `wikibot.blood.Wiki.LiveAt(api_base, user_agent, bearer)` instead. It takes the API base URL, the User-Agent, and an `Option<str>` OAuth 2.0 bearer token, and needs only `http.Client` (no `std.sys.Env`). When `bearer` is `.Some(token)` every GET and POST carries `Authorization: Bearer <token>`; `.None` sends no `Authorization` header. `Wiki.LiveAt` is **Bearer-only and one-shot**: it does not read OAuth 1.0a credentials, and does not apply retries, backoff, `maxlag`, throttling or logging. Use `Wiki.Live` or `Wiki.LiveConfig` when you need those. `Wiki.LiveAt` is useful when config is passed explicitly or when a layer should not read environment variables inside a `provide` block:
 
 ```rust
-provide { wikibot.blood.Wiki.LiveAt("https://commons.wikimedia.org/w/api.php", "mybot/1.0 (me@example.org)", .None), http.Client.Live, tls.awslc.Sys, tls.awslc.Live } {
+provide { wikibot.blood.Wiki.LiveAt("https://commons.wikimedia.org/w/api.php", "mybot/1.0 (me@example.org)", .None), http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys } {
     let content = wikibot.blood.page_content("Main Page") ?
 }
 ```
@@ -217,9 +219,9 @@ pub fn Article.text(a: Article) -> str needs { wikibot.blood.Wiki } fails { wiki
 ## Reading a page
 
 ```rust
-let content = wikibot.blood.page_content("Blood (programming language)") ?
+let content = wikibot.blood.page_content("Blood") ?
 // content.pageid, content.title, content.revid, content.text
-std.sys.Stdio.write_out(content.text.to_str()? as [u8]) ?
+std.sys.Stdio.write_out(std.bytes.of_str(content.text)) ?
 ```
 
 If the page does not exist, `page_content` fails with `WikiError.PageNotFound`; an invalid title fails with `WikiError.InvalidTitle { title }`. `Wiki.request` builds its query string with `api_url`, which percent-encodes query keys and values (via `std.url.encode_component`), so titles containing `&`, `#`, `+`, spaces or non-ASCII text work.
@@ -314,7 +316,7 @@ if user.blocked {
 
 ```rust
 let jar = wikibot.blood.new_cookie_jar() ?
-provide { http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.Client.Live, tls.awslc.Sys, tls.awslc.Live } {
+provide { http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys } {
     let result = wikibot.blood.login(.Bot { username: "MyName@mybot", bot_password: "secret" }) ?
     // later calls in the same session send the login cookies
 }
@@ -411,7 +413,7 @@ let header = wikibot.blood.oauth1_signed_header(
 
 ```rust
 let jar = wikibot.blood.new_cookie_jar() ?
-provide { wikibot.blood.Wiki.AutoRelogin(.Bot { username: "MyName@mybot", bot_password: "secret" }), http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.Client.Live, tls.awslc.Sys, tls.awslc.Live } {
+provide { wikibot.blood.Wiki.AutoRelogin(.Bot { username: "MyName@mybot", bot_password: "secret" }), http.Client.Cookies(jar), wikibot.blood.Wiki.Live, http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys } {
     let content = wikibot.blood.page_content("Main Page") ?
     // on notloggedin/assertuserfailed/assertbotfailed, AutoRelogin logs in and retries once
 }
@@ -500,9 +502,9 @@ let created = wikibot.blood.create_page_with("My new page", "Welcome!", opts) ?
 `page_info(title)` asks MediaWiki for basic facts about a page (`prop=info`). When the response contains a page entry, it does **not** fail for a missing or invalid page — it returns `exists: false` instead (`exists` is true only when `pageid > 0` and the page is neither missing nor invalid). It still fails with `WikiError.PageNotFound` if the response has no `pages` list (or the list is empty).
 
 ```rust
-let info = wikibot.blood.page_info("Blood (programming language)") ?
+let info = wikibot.blood.page_info("Blood") ?
 if info.exists {
-    std.sys.Stdio.write_out("size: ${info.size} bytes, last rev ${info.lastrevid}\n".to_str()? as [u8]) ?
+    std.sys.Stdio.write_out(std.bytes.of_str("size: ${info.size} bytes, last rev ${info.lastrevid}\n")) ?
 } else {
     std.sys.Stdio.eprintln("page does not exist")?
 }
@@ -515,7 +517,7 @@ if info.exists {
 `page_revisions(title, limit)` returns up to `limit` revisions, **newest first**. `limit` is clamped to `1..=500` (MediaWiki's per-request cap for anonymous callers):
 
 ```rust
-let revisions = wikibot.blood.page_revisions("Blood (programming language)", 5) ?
+let revisions = wikibot.blood.page_revisions("Blood", 5) ?
 let i: u64 = 0
 loop (i: u64 = i) {
     if i >= revisions.len() { break }
@@ -535,7 +537,7 @@ Each `Revision` has `revid`, `parentid`, `user`, `timestamp`, and `comment`. Lik
 
 ```rust
 let html = wikibot.blood.diff_revisions(12345, 12346) ?
-std.sys.Stdio.write_out(html.to_str()? as [u8]) ?
+std.sys.Stdio.write_out(std.bytes.of_str(html)) ?
 ```
 
 ## Queries and listings
@@ -602,7 +604,7 @@ List functions that take a `limit`:
 `page_info_many(titles)` asks for basic info about many titles at once. It splits the list into batches of 50 titles, joins each batch with `|`, and returns one `PageInfo` per returned page **in API response order**, which is not guaranteed to match the order of `titles` (MediaWiki may reorder pages); match entries by `title` rather than indexing by input position. Missing or invalid titles come back with `exists: false`, just like `page_info`. `size` is read from MediaWiki's `length` field only (`length ?? 0`) — unlike `page_info`, there is no fallback to `size`:
 
 ```rust
-let titles: Vec<str> = ["Blood (programming language)", "No such page xyzzy"]
+let titles: Vec<str> = ["Blood", "No such page xyzzy"]
 let infos = wikibot.blood.page_info_many(titles) ?
 // results are in API response order (not guaranteed to match the input order):
 // for each info: info.title, info.exists, info.size
@@ -810,7 +812,7 @@ service Upload default Upload.Live {
 }
 ```
 
-- `Upload.Live` needs `http.Client` and `std.sys.Env`; it POSTs `${api_base}?action=<action>&format=json&formatversion=2` with the form fields plus one binary file part. It reads `WIKI_API_BASE`, `WIKI_USER_AGENT` and `WIKI_ACCESS_TOKEN` (exported-but-empty counts as unset) and sends `Authorization: Bearer` when the token is non-empty. It is **Bearer-only**: it does not read `WIKI_OAUTH1_*`, and does not apply retries, backoff, `maxlag` or logging. Provide `http.Client.Live` (and a TLS backend such as `tls.awslc`) when you use it.
+- `Upload.Live` needs `http.Client` and `std.sys.Env`; it POSTs `${api_base}?action=<action>&format=json&formatversion=2` with the form fields plus one binary file part. It reads `WIKI_API_BASE`, `WIKI_USER_AGENT` and `WIKI_ACCESS_TOKEN` (exported-but-empty counts as unset) and sends `Authorization: Bearer` when the token is non-empty. It is **Bearer-only**: it does not read `WIKI_OAUTH1_*`, and does not apply retries, backoff, `maxlag` or logging. Provide a live HTTP client (`http.ClientFetch(http.ClientFetchConfig.default())`, `http.DnsLookup`, `std.sys.Host`) and a TLS backend (`tls.awslc.Live`, `tls.awslc.Sys`) when you use it.
 - `Upload.LiveAt(api_base, user_agent, bearer: Option<str>)` needs only `http.Client`, never reads the environment, and treats an empty bearer token (`.Some("")`) like `.None`; `.None`/empty sends no `Authorization` header. It is also Bearer-only and one-shot.
 - `Upload.Fake` fails with `wikibot.blood.WikiError.ApiError { code: "no-fixture", info: "no multipart fixture for $action" }`; tests define their own `Upload` layer (for example `Upload.FilesTestFake` in `wikibot/files_tests.blood`).
 - Error mapping follows the other live layers: client/transport errors become `WikiError.HttpError { status: 0, .. }`, invalid headers become `WikiError.ApiError { code: "bad-header", .. }`, and non-2xx responses become `WikiError.HttpError { status, body }`.
@@ -834,7 +836,7 @@ Functions that need both layers: `stash_upload`, `upload_chunk`, `upload_file`, 
 provide {
     wikibot.blood.Wiki.LiveAt("https://commons.wikimedia.org/w/api.php", "mybot/1.0 (me@example.org)", .Some("oauth2-token")),
     wikibot.blood.Upload.LiveAt("https://commons.wikimedia.org/w/api.php", "mybot/1.0 (me@example.org)", .Some("oauth2-token")),
-    http.Client.Live, tls.awslc.Sys, tls.awslc.Live
+    http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys
 } {
     let small = wikibot.blood.upload_file("File:Example.jpg", data, "Upload test", false) ?
     let big = wikibot.blood.upload_file_chunked("File:Big.jpg", big_data, "Upload test", 4194304, false) ?
@@ -842,7 +844,7 @@ provide {
 }
 ```
 
-(With environment configuration use `wikibot.blood.Wiki.Live` and `wikibot.blood.Upload.Live` instead; remember `Upload.Live` is Bearer-only and does not retry or sign OAuth 1.0a. `Upload.LiveAt` and `Wiki.LiveAt` need only `http.Client`; the provide block above also supplies the TLS backend used by `http.Client.Live`.)
+(With environment configuration use `wikibot.blood.Wiki.Live` and `wikibot.blood.Upload.Live` instead; remember `Upload.Live` is Bearer-only and does not retry or sign OAuth 1.0a. `Upload.LiveAt` and `Wiki.LiveAt` need only `http.Client`; the provide block above also supplies the DNS/host/TLS layers used by `http.ClientFetch`.)
 
 ## Wikidata (v0.8)
 
@@ -864,7 +866,7 @@ v0.8 adds Wikidata entity term reads and label/description setters in `wikidata.
 - **Writes** (`POST action=wbeditentity` with a CSRF token from `edit_token()`): `wd_set_label` sends `data` JSON `{"labels":{"<lang>":{"language":"<lang>","value":"<value>"}}}` and `wd_set_description` sends the same with `"descriptions"`. The value is JSON-encoded, so quotes and backslashes are escaped. An empty `lang` fails with `WikiError.ApiError { code: "bad-lang", .. }`; a response without an `entity` object fails with `WikiError.ApiError { code: "no-entity", .. }`. Both return `true` on success.
 
 ```rust
-provide { wikibot.blood.Wiki.LiveAt("https://www.wikidata.org/w/api.php", "mybot/1.0 (me@example.org)", .None), http.Client.Live, tls.awslc.Sys, tls.awslc.Live } {
+provide { wikibot.blood.Wiki.LiveAt("https://www.wikidata.org/w/api.php", "mybot/1.0 (me@example.org)", .None), http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys } {
     let labels = wikibot.blood.wd_labels("Q42") ?
     let descriptions = wikibot.blood.wd_descriptions("Q42") ?
     let aliases = wikibot.blood.wd_aliases("Q42") ?
@@ -1048,7 +1050,7 @@ Use a site object with `Wiki.LiveAt` to target a specific family without reading
 
 ```rust
 let site = wikibot.blood.wikipedia("en")
-provide { wikibot.blood.Wiki.LiveAt(site.api_base, "mybot/1.0 (me@example.org)", .None), http.Client.Live, tls.awslc.Sys, tls.awslc.Live } {
+provide { wikibot.blood.Wiki.LiveAt(site.api_base, "mybot/1.0 (me@example.org)", .None), http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys } {
     let content = wikibot.blood.page_content("Main Page") ?
 }
 
@@ -1127,7 +1129,7 @@ let limiter = wikibot.blood.new_rate_limiter(1000)
 // Provide wikibot.blood.Wiki.Throttled(limiter) around your inner Wiki layer.
 // Layers as in the first script (inner Wiki, http.Client/TLS), plus std.sys.Clock;
 // Throttled needs the inner Wiki and std.sys.Clock for sleep_ms:
-// provide { wikibot.blood.Wiki.Throttled(limiter), wikibot.blood.Wiki.Live, http.Client.Live, tls.awslc.Sys, tls.awslc.Live } {
+// provide { wikibot.blood.Wiki.Throttled(limiter), wikibot.blood.Wiki.Live, http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys } {
 let content = wikibot.blood.page_content("Main Page") ?
 ```
 
@@ -1278,10 +1280,10 @@ service Sparql default Sparql.Live {
 - `layer Sparql.Live(move endpoint: str): Sparql needs { http.Client } fails { WikiError }` sends `GET ${endpoint}?query=<percent-encoded>&format=json` with `Accept: application/sparql-results+json` and `User-Agent: DEFAULT_USER_AGENT` (`wikibot.blood/1.0.0 (https://github.com/ItsNyoty/wikibot.blood)`). Non-2xx responses fail `WikiError.HttpError { status, body }`; request/transport errors fail `HttpError`; invalid headers fail `ApiError { code: "bad-header", .. }`.
 - `layer Sparql.Fake` fails `WikiError.ApiError { code: "no-fixture", info: "no SPARQL fixture for $query" }`; in tests define your own `layer ... : Sparql` returning canned JSON (see `wikibot/sparql_tests.blood`).
 
-`Sparql.Live` needs `http.Client`, so provide an HTTP client plus a TLS backend. `http.Client.Host` bundles the host, DNS lookup, tasks and `http.Client.Live` layers; `tls.Unaudited` is the pure-Blood TLS backend (unaudited, not for production), or use `tls.awslc.Sys, tls.awslc.Live` from package `tls.awslc`:
+`Sparql.Live` needs `http.Client`, so provide the same live HTTP/TLS stack as the quick start: `http.ClientFetch(http.ClientFetchConfig.default())`, `http.DnsLookup`, `std.sys.Host`, `tls.awslc.Live` and `tls.awslc.Sys`:
 
 ```rust
-provide { http.Client.Host, tls.Unaudited, wikibot.blood.Sparql.Live("https://query.wikidata.org/sparql") } {
+provide { http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys, wikibot.blood.Sparql.Live("https://query.wikidata.org/sparql") } {
     let rows = wikibot.blood.sparql_select("SELECT ?item WHERE { ?item wdt:P31 wd:Q5 } LIMIT 5") ?
     for row in rows {
         let item = row.lookup("item") ?? ""
@@ -1304,7 +1306,7 @@ Every function that calls the API `fails { WikiError, std.json.Bad }`. Handle wh
 
 ```rust
 match wikibot.blood.page_content("No such page xyzzy") {
-    .Ok(c) => std.sys.Stdio.write_out(c.text.to_str()? as [u8])?,
+    .Ok(c) => std.sys.Stdio.write_out(std.bytes.of_str(c.text))?,
     .Err(e) => match e {
         wikibot.blood.WikiError.PageNotFound { title } => std.sys.Stdio.eprintln("missing: $title")?,
         wikibot.blood.WikiError.ApiError { code, info } => std.sys.Stdio.eprintln("api $code: $info")?,
