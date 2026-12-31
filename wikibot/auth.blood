@@ -1,0 +1,124 @@
+namespace wikibot.blood
+
+// Authentication helpers over `Wiki.request`: current-user info, login
+// checks, and the two-factor login flow (two-step login with `OATHToken`).
+
+/// Information about the current user (or anonymous caller) of the wiki.
+@derive(std.Json, std.Eq)
+pub struct UserInfo {
+    pub id: u64,
+    pub name: str,
+    pub anon: bool,
+    pub groups: Vec<str>,
+    pub blocked: bool,
+}
+
+/// Creates an empty `UserInfo`.
+pub fn UserInfo.new() -> UserInfo {
+    UserInfo {
+        id: 0,
+        name: "",
+        anon: false,
+        groups: [],
+        blocked: false,
+    }
+}
+
+/// Decode targets for `query&meta=userinfo&uiprop=blockinfo|groups`.
+@derive(std.Json, std.Eq)
+struct AuthUserinfoResponse {
+    pub query: AuthUserinfoQuery,
+}
+
+@derive(std.Json, std.Eq)
+struct AuthUserinfoQuery {
+    pub userinfo: AuthUserinfoData,
+}
+
+@derive(std.Json, std.Eq)
+struct AuthUserinfoData {
+    pub id: Option<u64>,
+    pub name: Option<str>,
+    pub anon: Option<bool>,
+    pub groups: Option<Vec<str>>,
+    pub blockid: Option<u64>,
+    pub blockedby: Option<str>,
+}
+
+/// Fetches information about the current user (`meta=userinfo`).
+/// Anonymous callers have `id == 0` and `anon == true`.
+pub fn user_info() -> UserInfo needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("query", [
+        ("meta", "userinfo"),
+        ("uiprop", "blockinfo|groups"),
+    ]) ?
+    let parsed: AuthUserinfoResponse = decode_body<AuthUserinfoResponse>(resp.body) ?
+    let info = parsed.query.userinfo
+    let id = info.id ?? 0
+    let blockedby_present = match info.blockedby {
+        .Some(_) => true,
+        .None => false,
+    }
+    UserInfo {
+        id,
+        name: info.name ?? "",
+        anon: info.anon ?? (id == 0),
+        groups: info.groups ?? [],
+        blocked: (info.blockid ?? 0) > 0 || blockedby_present,
+    }
+}
+
+/// Returns true when the current user is logged in (`id > 0` and not anonymous).
+pub fn is_logged_in() -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+    let user = user_info() ?
+    user.id > 0 && !user.anon
+}
+
+/// Returns the current `UserInfo`, or fails with `WikiError.NotLoggedIn`
+/// when the caller is anonymous.
+pub fn require_login() -> UserInfo needs { Wiki } fails { WikiError, std.json.Bad } {
+    let user = user_info() ?
+    if user.anon || user.id == 0 {
+        fail WikiError.NotLoggedIn
+    }
+    user
+}
+
+/// Logs in with a two-factor authentication code (`OATHToken`).
+/// Same two-step flow as `login`, adding `OATHToken` to the POST body.
+pub fn login_2fa(method: LoginMethod, code: str) -> LoginResult needs { Wiki } fails { WikiError, std.json.Bad } {
+    // Step 1: obtain a login token.
+    let token = login_token() ?
+    let lgtoken = token.token
+
+    // Step 2: POST the credentials with the 2FA code.
+    let (lgname, lgpassword) = match method {
+        .User { username, password } => (username.clone(), password.clone()),
+        .Bot { username, bot_password } => (username.clone(), bot_password.clone()),
+    }
+    let resp = Wiki.request_post("login", [
+        ("lgname", lgname),
+        ("lgpassword", lgpassword),
+        ("lgtoken", lgtoken),
+        ("OATHToken", code.clone()),
+    ]) ?
+    let parsed: ApiLogin = decode_body<ApiLogin>(resp.body) ?
+    let .Some(login) = parsed.login else {
+        fail WikiError.ApiError { code: "no-login-result", info: "response has no login object" }
+    }
+    match login.result ?? "" {
+        "PASS" => .LoggedIn { username: login.lgusername ?? "" },
+        "FAIL" => .Failed {
+            reason: login.reason ?? "unknown",
+            message: login.message ?? "login failed",
+        },
+        "UI" => .NeedsInteraction {
+            message: login.message ?? "user interaction required",
+            url: login.url,
+        },
+        other => .Failed {
+            reason: "unknown",
+            message: "unexpected login result: $other",
+        },
+    }
+}

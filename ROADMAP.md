@@ -75,9 +75,9 @@ Goal: real authenticated bots.
 - ⬜ 2FA completion flow (use `LoginResult.NeedsInteraction`)
 - ⬜ Cross-wiki / CentralAuth notes
 
-### OAuth 2.0 grant options (scope reference)
+### OAuth grants (scopes) — OAuth 1.0a and OAuth 2.0
 
-When registering an OAuth 2.0 consumer for the bot, the tool requests these grants; the resulting access token carries them, and `Wiki.Live` sends it as `Authorization: Bearer <token>` when `WIKI_ACCESS_TOKEN` is set. Document and cover each grant so bot authors know what their token can do:
+Both OAuth 1.0a and OAuth 2.0 consumers choose from the same set of applicable grants when registering the tool. For OAuth 2.0 the resulting access token carries them and `Wiki.Live` sends it as `Authorization: Bearer <token>` when `WIKI_ACCESS_TOKEN` is set; for OAuth 1.0a the same grants apply to the consumer's access token, which is signed into each request (see `oauth1_header`). Document and cover each grant so bot authors know what their token can do:
 
 **Read & basic**
 - ⬜ Basic rights

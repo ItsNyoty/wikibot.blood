@@ -1,0 +1,167 @@
+namespace wikibot.blood
+
+// Tests for tokens.blood: generic `token(kind)` and the patrol/watch/delete/
+// move/import convenience wrappers. `Wiki.TokensFake` answers `meta=tokens`
+// with a per-kind token map that also contains decoy keys, so tests prove the
+// function looks up `<kind>token` rather than picking the first entry.
+
+/// A fake `Wiki` layer that answers `meta=tokens` requests for each token kind.
+layer Wiki.TokensFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action != "query" {
+            fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+        }
+        if !has_param(params, "meta", "tokens") {
+            fail WikiError.ApiError { code: "no-fixture", info: "tokens fake only answers meta=tokens" }
+        }
+        let kind = param_value(params, "type") ?? ""
+        if kind == "csrf" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"batchcomplete":"","query":{"tokens":{"logintoken":"decoy-login","csrftoken":"ctok"}}}"#,
+            }
+        }
+        if kind == "login" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"batchcomplete":"","query":{"tokens":{"csrftoken":"decoy-csrf","logintoken":"ltok"}}}"#,
+            }
+        }
+        if kind == "patrol" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"batchcomplete":"","query":{"tokens":{"csrftoken":"decoy-csrf","patroltoken":"ptok"}}}"#,
+            }
+        }
+        if kind == "watch" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"batchcomplete":"","query":{"tokens":{"watchtoken":"wtok","csrftoken":"decoy-csrf"}}}"#,
+            }
+        }
+        if kind == "delete" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"batchcomplete":"","query":{"tokens":{"deletetoken":"dtok","watchtoken":"decoy-watch"}}}"#,
+            }
+        }
+        if kind == "move" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"batchcomplete":"","query":{"tokens":{"movetoken":"mtok","deletetoken":"decoy-delete"}}}"#,
+            }
+        }
+        if kind == "import" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"batchcomplete":"","query":{"tokens":{"importtoken":"itok","movetoken":"decoy-move"}}}"#,
+            }
+        }
+        // MediaWiki answers an unknown token type with an empty `query.tokens`.
+        ApiResponse {
+            ok: true,
+            body: r#"{"batchcomplete":true,"query":{"tokens":{}}}"#,
+        }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "tokens fake has no POST fixture for $action" }
+    }
+}
+
+/// Maps a `WikiError` or JSON decode failure to a short tag for assertions.
+fn tokens_error_code(e: WikiError) -> str {
+    match e {
+        WikiError.InvalidToken => "invalidtoken",
+        WikiError.ApiError { .. } => "apierror",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+    }
+}
+
+test "tokens: token(patrol) returns patrol token, not a decoy key" {
+    provide { Wiki.TokensFake } {
+        let t = token("patrol") ?
+        assert t.token == "ptok"
+    }
+}
+
+test "tokens: token(kind) returns the matching key for every known kind" {
+    provide { Wiki.TokensFake } {
+        let csrf = token("csrf") ?
+        assert csrf.token == "ctok"
+        let login = token("login") ?
+        assert login.token == "ltok"
+        let patrol = token("patrol") ?
+        assert patrol.token == "ptok"
+        let watch = token("watch") ?
+        assert watch.token == "wtok"
+        let delete = token("delete") ?
+        assert delete.token == "dtok"
+        let mv = token("move") ?
+        assert mv.token == "mtok"
+        let imp = token("import") ?
+        assert imp.token == "itok"
+    }
+}
+
+test "tokens: patrol_token wrapper returns patrol token" {
+    provide { Wiki.TokensFake } {
+        let t = patrol_token() ?
+        assert t.token == "ptok"
+    }
+}
+
+test "tokens: watch_token wrapper returns watch token" {
+    provide { Wiki.TokensFake } {
+        let t = watch_token() ?
+        assert t.token == "wtok"
+    }
+}
+
+test "tokens: delete_token wrapper returns delete token" {
+    provide { Wiki.TokensFake } {
+        let t = delete_token() ?
+        assert t.token == "dtok"
+    }
+}
+
+test "tokens: move_token wrapper returns move token" {
+    provide { Wiki.TokensFake } {
+        let t = move_token() ?
+        assert t.token == "mtok"
+    }
+}
+
+test "tokens: import_token wrapper returns import token" {
+    provide { Wiki.TokensFake } {
+        let t = import_token() ?
+        assert t.token == "itok"
+    }
+}
+
+test "tokens: unknown kind fails with InvalidToken" {
+    provide { Wiki.TokensFake } {
+        let result = try {
+            let _ = token("nope") ?
+            "ok"
+        } catch {
+            WikiError.InvalidToken => tokens_error_code(WikiError.InvalidToken),
+            WikiError.ApiError { .. } => "apierror",
+            WikiError.EditConflict => "editconflict",
+            WikiError.PageNotFound { .. } => "pagenotfound",
+            WikiError.InvalidTitle { .. } => "invalidtitle",
+            WikiError.HttpError { .. } => "httperror",
+            WikiError.JsonError { .. } => "jsonerror",
+            WikiError.NotLoggedIn => "notloggedin",
+            WikiError.UserBlocked { .. } => "userblocked",
+            std.json.Bad { .. } => "badjson",
+        }
+        assert result == "invalidtoken"
+    }
+}

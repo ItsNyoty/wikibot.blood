@@ -201,6 +201,7 @@ test "feed: user_contribs fails for unknown user and stops at limit" {
             WikiError.HttpError { .. } => "httperror",
             WikiError.JsonError { .. } => "jsonerror",
             WikiError.NotLoggedIn => "notloggedin",
+            WikiError.UserBlocked { .. } => "userblocked",
             std.json.Bad { .. } => "badjson",
         }
         assert result == "no-fixture"

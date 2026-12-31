@@ -27,6 +27,8 @@ pub enum WikiError {
     JsonError { message: str },
     /// The action requires being logged in.
     NotLoggedIn,
+    /// The account is blocked from editing.
+    UserBlocked { info: str },
     /// The page was changed between read and edit (edit conflict).
     EditConflict,
     /// The page does not exist.

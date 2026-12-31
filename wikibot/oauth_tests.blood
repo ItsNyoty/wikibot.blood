@@ -1,0 +1,232 @@
+namespace wikibot.blood
+
+// Tests for oauth.blood: OAuth 2.0 Bearer header and OAuth 1.0a HMAC-SHA1 header
+// construction, including fixed independently computed signature vectors.
+
+/// Returns the percent-encoded `oauth_signature` value from an OAuth 1.0a header.
+priv fn oauth_sig_of(header: str) -> str {
+    let marker: str = "oauth_signature=\""
+    let at: u64 = header.find(marker) ?? 0
+    let start: u64 = at + marker.len()
+    let rest: str = header[start..header.len()]
+    let end: u64 = rest.find("\"") ?? rest.len()
+    rest[0..end].clone()
+}
+
+/// Fixed input params for the first expected-signature vector.
+priv fn oauth_vector1_params() -> Vec<(str, str)> {
+    let params: Vec<(str, str)> = Vec.new<(str, str)>()
+    params.push(("action", "query"))
+    params.push(("titles", "Blood"))
+    params.push(("format", "json"))
+    params
+}
+
+/// Fixed input params for the second (special-character) expected-signature vector.
+priv fn oauth_vector2_params() -> Vec<(str, str)> {
+    let params: Vec<(str, str)> = Vec.new<(str, str)>()
+    params.push(("action", "edit"))
+    params.push(("title", "A B&C=D"))
+    params.push(("text", "héllo ~!*'()"))
+    params
+}
+
+/// Credentials for the first fixed vector.
+priv fn oauth_vector1_creds() -> OAuth1Credentials {
+    OAuth1Credentials {
+        consumer_key: "consumer-key",
+        consumer_secret: "consumer-secret",
+        access_token: "access-token",
+        access_token_secret: "access-token-secret",
+    }
+}
+
+/// Headers for the first vector's credentials, nonce and timestamp.
+priv fn oauth_vector1_header(method: str, url: str, params: Vec<(str, str)>) -> str {
+    oauth1_header(method, url, params, oauth_vector1_creds(), "abc123", "1700000000")
+}
+
+test "oauth: oauth2_header formats bearer token" {
+    assert oauth2_header("abc") == "Bearer abc"
+    assert oauth2_header("") == "Bearer "
+}
+
+test "oauth: oauth1_header matches fixed HMAC-SHA1 vector" {
+    let header = oauth_vector1_header(
+        "GET",
+        "https://en.wikipedia.org/w/api.php",
+        oauth_vector1_params(),
+    )
+    // Independently computed with .NET HMACSHA1 over the RFC 5849 signature base string:
+    // signature = base64(HMAC-SHA1("consumer-secret&access-token-secret", base_string)).
+    assert header.contains("oauth_signature=\"dGQkDF7B2ljGN%2FHZu3DEAyDD1G0%3D\"")
+    assert header == "OAuth oauth_consumer_key=\"consumer-key\", oauth_nonce=\"abc123\", oauth_signature_method=\"HMAC-SHA1\", oauth_timestamp=\"1700000000\", oauth_token=\"access-token\", oauth_version=\"1.0\", oauth_signature=\"dGQkDF7B2ljGN%2FHZu3DEAyDD1G0%3D\""
+}
+
+test "oauth: oauth1_header encodes and sorts special-character params" {
+    let creds = OAuth1Credentials {
+        consumer_key: "ck",
+        consumer_secret: "cs secret&",
+        access_token: "tok",
+        access_token_secret: "tok/secret=",
+    }
+    let header = oauth1_header(
+        "POST",
+        "https://example.org/w/api.php",
+        oauth_vector2_params(),
+        creds,
+        "n once",
+        "1700000001",
+    )
+    // Expected signature computed independently: the normalized parameter string sorts
+    // action, oauth_*, text, title and encodes space/&/=, non-ASCII, and RFC 3986 reserved
+    // characters; percent signs are encoded again in the signature base string.
+    assert header.contains("oauth_signature=\"O6h%2B1WXLHKTHAZc6oJh%2FFNt4kvs%3D\"")
+    assert header.contains("oauth_nonce=\"n%20once\"")
+    assert header == "OAuth oauth_consumer_key=\"ck\", oauth_nonce=\"n%20once\", oauth_signature_method=\"HMAC-SHA1\", oauth_timestamp=\"1700000001\", oauth_token=\"tok\", oauth_version=\"1.0\", oauth_signature=\"O6h%2B1WXLHKTHAZc6oJh%2FFNt4kvs%3D\""
+}
+
+test "oauth: oauth1_header is deterministic for identical inputs" {
+    let a = oauth_vector1_header(
+        "GET", "https://en.wikipedia.org/w/api.php", oauth_vector1_params(),
+    )
+    let b = oauth_vector1_header(
+        "GET", "https://en.wikipedia.org/w/api.php", oauth_vector1_params(),
+    )
+    assert a == b
+    assert oauth_sig_of(a) == oauth_sig_of(b)
+}
+
+test "oauth: oauth1_header signature changes with param, nonce, method, and url" {
+    let base = oauth_vector1_header(
+        "GET", "https://en.wikipedia.org/w/api.php", oauth_vector1_params(),
+    )
+    let base_sig = oauth_sig_of(base)
+
+    let other_params = oauth_vector1_params()
+    other_params.push(("formatversion", "2"))
+    let changed_param = oauth_sig_of(oauth_vector1_header(
+        "GET", "https://en.wikipedia.org/w/api.php", other_params,
+    ))
+    assert changed_param != base_sig
+
+    let changed_value_params: Vec<(str, str)> = Vec.new<(str, str)>()
+    changed_value_params.push(("action", "query"))
+    changed_value_params.push(("titles", "Blood "))
+    changed_value_params.push(("format", "json"))
+    let changed_value = oauth_sig_of(oauth_vector1_header(
+        "GET", "https://en.wikipedia.org/w/api.php", changed_value_params,
+    ))
+    assert changed_value != base_sig
+
+    let changed_nonce = oauth_sig_of(oauth1_header(
+        "GET", "https://en.wikipedia.org/w/api.php", oauth_vector1_params(),
+        oauth_vector1_creds(), "abc124", "1700000000",
+    ))
+    assert changed_nonce != base_sig
+
+    let changed_method = oauth_sig_of(oauth_vector1_header(
+        "POST", "https://en.wikipedia.org/w/api.php", oauth_vector1_params(),
+    ))
+    assert changed_method != base_sig
+
+    let changed_url = oauth_sig_of(oauth_vector1_header(
+        "GET", "https://meta.wikimedia.org/w/api.php", oauth_vector1_params(),
+    ))
+    assert changed_url != base_sig
+}
+
+test "oauth: oauth1_header percent-encodes values in header fields" {
+    let empty: Vec<(str, str)> = Vec.new<(str, str)>()
+    let creds = OAuth1Credentials {
+        consumer_key: "a b&c=d",
+        consumer_secret: "cs",
+        access_token: "t~é/x",
+        access_token_secret: "ts",
+    }
+    let header = oauth1_header(
+        "get", "https://example.org/w/api.php", empty,
+        creds,
+        "n/1+2", "1700000000",
+    )
+    assert header.contains("oauth_consumer_key=\"a%20b%26c%3Dd\"")
+    assert header.contains("oauth_nonce=\"n%2F1%2B2\"")
+    assert header.contains("oauth_token=\"t~%C3%A9%2Fx\"")
+    assert header.contains("oauth_signature_method=\"HMAC-SHA1\"")
+    assert header.contains("oauth_version=\"1.0\"")
+    // Lowercase method is uppercased before signing.
+    let upper = oauth1_header(
+        "GET", "https://example.org/w/api.php", empty,
+        OAuth1Credentials {
+            consumer_key: "a b&c=d",
+            consumer_secret: "cs",
+            access_token: "t~é/x",
+            access_token_secret: "ts",
+        },
+        "n/1+2", "1700000000",
+    )
+    assert header == upper
+}
+
+test "oauth: oauth1_header is independent of input param order" {
+    let creds = OAuth1Credentials {
+        consumer_key: "ck",
+        consumer_secret: "cs",
+        access_token: "at",
+        access_token_secret: "ats",
+    }
+    let forward: Vec<(str, str)> = Vec.new<(str, str)>()
+    forward.push(("zeta", "last"))
+    forward.push(("alpha", "first"))
+    forward.push(("alpha", "second"))
+    forward.push(("mid", "x=y"))
+    let reversed: Vec<(str, str)> = Vec.new<(str, str)>()
+    reversed.push(("mid", "x=y"))
+    reversed.push(("alpha", "second"))
+    reversed.push(("alpha", "first"))
+    reversed.push(("zeta", "last"))
+    let a = oauth1_header(
+        "POST", "https://example.org/w/api.php", forward,
+        OAuth1Credentials {
+            consumer_key: "ck",
+            consumer_secret: "cs",
+            access_token: "at",
+            access_token_secret: "ats",
+        },
+        "nonce", "1700000000",
+    )
+    let b = oauth1_header(
+        "POST", "https://example.org/w/api.php", reversed,
+        creds,
+        "nonce", "1700000000",
+    )
+    assert a == b
+    // Repeated keys with swapped values still differ (values sort after keys).
+    let swapped: Vec<(str, str)> = Vec.new<(str, str)>()
+    swapped.push(("zeta", "last"))
+    swapped.push(("alpha", "second"))
+    swapped.push(("alpha", "first"))
+    swapped.push(("mid", "x=y"))
+    let c = oauth1_header(
+        "POST", "https://example.org/w/api.php", swapped,
+        OAuth1Credentials {
+            consumer_key: "ck",
+            consumer_secret: "cs",
+            access_token: "at",
+            access_token_secret: "ats",
+        },
+        "nonce", "1700000000",
+    )
+    assert oauth_sig_of(c) == oauth_sig_of(a)
+}
+
+test "oauth: oauth1_header handles empty params" {
+    let empty: Vec<(str, str)> = Vec.new<(str, str)>()
+    let header = oauth_vector1_header(
+        "GET", "https://en.wikipedia.org/w/api.php", empty,
+    )
+    // Same signature as the vector whose params only add action/titles/format: different
+    // request, so the signature must differ from the populated vector.
+    assert oauth_sig_of(header) != "dGQkDF7B2ljGN%2FHZu3DEAyDD1G0%3D"
+    assert header.starts_with("OAuth oauth_consumer_key=\"consumer-key\"")
+}

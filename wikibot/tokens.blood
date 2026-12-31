@@ -1,0 +1,68 @@
+namespace wikibot.blood
+
+// Generic MediaWiki token fetching. MediaWiki exposes many token types
+// through `action=query&meta=tokens&type=<kind>` (csrf, login, patrol,
+// watch, delete, move, import, ...). The response places the token under
+// the key `<kind>token`, so the token map is decoded dynamically rather
+// than through a fixed struct.
+
+/// Envelope for the `query&meta=tokens` response.
+@derive(std.Json, std.Eq)
+pub struct TokenMapEnvelope {
+    pub batchcomplete: Option<std.json.Value>,
+    pub query: TokenMapQuery,
+}
+
+/// The `query` block holding the token map.
+@derive(std.Json, std.Eq)
+pub struct TokenMapQuery {
+    pub tokens: Option<Map<str, str>>,
+}
+
+/// Fetches a token of the given MediaWiki token `kind` (for example `csrf`,
+/// `patrol`, `watch`, `delete`, `move`, `import` or `login`).
+/// Fails with `WikiError.InvalidToken` when the response has no token for
+/// `kind` (empty or missing key), which is how MediaWiki answers an unknown type.
+pub fn token(kind: str) -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("query", [
+        ("meta", "tokens"),
+        ("type", kind.clone()),
+    ]) ?
+    let parsed: TokenMapEnvelope = decode_body<TokenMapEnvelope>(resp.body) ?
+    let .Some(m) = parsed.query.tokens else {
+        fail WikiError.InvalidToken
+    }
+    let key = "${kind}token"
+    let .Some(value) = m.get_cloned(key.clone()) else {
+        fail WikiError.InvalidToken
+    }
+    if value.is_empty() {
+        fail WikiError.InvalidToken
+    }
+    EditToken { token: value }
+}
+
+/// Fetches a patrol token (`type=patrol`).
+pub fn patrol_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+    token("patrol") ?
+}
+
+/// Fetches a watchlist token (`type=watch`).
+pub fn watch_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+    token("watch") ?
+}
+
+/// Fetches a delete token (`type=delete`).
+pub fn delete_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+    token("delete") ?
+}
+
+/// Fetches a move token (`type=move`).
+pub fn move_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+    token("move") ?
+}
+
+/// Fetches an import token (`type=import`).
+pub fn import_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+    token("import") ?
+}

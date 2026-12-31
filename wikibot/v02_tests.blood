@@ -184,6 +184,7 @@ fn edit_error_code(title: str) -> str needs { Wiki } {
         WikiError.HttpError { .. } => "httperror",
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
         std.json.Bad { .. } => "badjson",
     }
 }
@@ -202,6 +203,7 @@ fn content_error_code(title: str) -> str needs { Wiki } {
         WikiError.HttpError { .. } => "httperror",
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
         std.json.Bad { .. } => "badjson",
     }
 }
@@ -220,6 +222,7 @@ fn revisions_error_code(title: str) -> str needs { Wiki } {
         WikiError.HttpError { .. } => "httperror",
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
         std.json.Bad { .. } => "badjson",
     }
 }

@@ -1,0 +1,10 @@
+namespace wikibot.blood
+
+// Session helpers: persist login cookies across requests.
+
+/// Creates a shared cookie jar for `http.Client.Cookies` so login state persists.
+/// Create it once, then provide it with the HTTP client:
+/// `provide { Wiki.Live, http.Client.Live, http.Client.Cookies(jar), tls.awslc.Sys, tls.awslc.Live }`.
+pub fn new_cookie_jar() -> std.sync.Shared<std.sync.Mutex<http.CookieJar>> needs { std.sys.Random } fails { std.sys.IoError } {
+    std.sync.Shared.new_mutex<http.CookieJar>(http.CookieJar.new() ?)
+}

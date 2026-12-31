@@ -26,7 +26,11 @@ pub layer Wiki.Live: Wiki needs { http.Client, std.sys.Env } fails { WikiError }
         let user_agent = std.sys.Env.var("WIKI_USER_AGENT") ?? DEFAULT_USER_AGENT
         let url = api_url(base, action, params)
         let req = try {
-            http.ClientRequest.get(url).with_header("User-Agent", user_agent) ?
+            let r = http.ClientRequest.get(url).with_header("User-Agent", user_agent) ?
+            match std.sys.Env.var("WIKI_ACCESS_TOKEN") {
+                .Some(token) => r.with_bearer(token) ?,
+                .None => r,
+            }
         } catch { _ => fail WikiError.ApiError { code: "bad-header", info: "invalid request header" } }
         let resp = try {
             http.Client.execute(req) ?
@@ -56,12 +60,16 @@ pub layer Wiki.Live: Wiki needs { http.Client, std.sys.Env } fails { WikiError }
             continue(i + 1)
         }
         let body_bytes = std.bytes.of_str(form_body)
-        let req = try {
-            http.ClientRequest.post(url)
+        let request = try {
+            let r = http.ClientRequest.post(url)
                 .with_header("Content-Type", "application/x-www-form-urlencoded") ?
                 .with_header("User-Agent", user_agent) ?
-                .with_bytes_body(body_bytes)
+            match std.sys.Env.var("WIKI_ACCESS_TOKEN") {
+                .Some(token) => r.with_bearer(token) ?,
+                .None => r,
+            }
         } catch { _ => fail WikiError.ApiError { code: "bad-header", info: "invalid request header" } }
+        let req = request.with_bytes_body(body_bytes)
         let resp = try {
             http.Client.execute(req) ?
         } catch { e => fail WikiError.HttpError { status: 0, body: http.ClientError.describe(e) } }

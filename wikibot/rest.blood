@@ -197,12 +197,12 @@ fn edit_impl(title: str, text: str, options: EditOptions, create_only: bool) -> 
             let resp2 = Wiki.request_post("edit", build_edit_params(title, text, options, fresh.token, create_only)) ?
             match api_error_of(resp2.body) {
                 .Some(e2) if e2.code == "editconflict" => fail WikiError.EditConflict,
-                .Some(e2) => fail WikiError.ApiError { code: e2.code, info: e2.info },
+                .Some(e2) => fail api_error_to_wiki_error(e2),
                 .None => resp2.body,
             }
         },
         .Some(e) if e.code == "editconflict" => fail WikiError.EditConflict,
-        .Some(e) => fail WikiError.ApiError { code: e.code, info: e.info },
+        .Some(e) => fail api_error_to_wiki_error(e),
         .None => resp.body,
     }
     let parsed: ApiEdit = decode_body<ApiEdit>(body) ?
@@ -375,10 +375,23 @@ pub fn api_error_of(body: str) -> Option<ApiErrorObject> {
     }
 }
 
-/// Decodes `body` as `T`, first mapping a MediaWiki `error` object to `WikiError.ApiError`.
+/// Maps a MediaWiki API error to a typed `WikiError` when the code is known:
+/// `notloggedin` / `assertuserfailed` / `assertbotfailed` → `NotLoggedIn`,
+/// `blocked` → `UserBlocked`, `editconflict` → `EditConflict`;
+/// everything else stays `ApiError`.
+pub fn api_error_to_wiki_error(e: ApiErrorObject) -> WikiError {
+    match e.code {
+        "notloggedin" | "assertuserfailed" | "assertbotfailed" => WikiError.NotLoggedIn,
+        "blocked" => WikiError.UserBlocked { info: e.info.clone() },
+        "editconflict" => WikiError.EditConflict,
+        _ => WikiError.ApiError { code: e.code.clone(), info: e.info.clone() },
+    }
+}
+
+/// Decodes `body` as `T`, first mapping a MediaWiki `error` object to a typed `WikiError`.
 pub fn decode_body<T: std.Json>(body: str) -> T fails { WikiError, std.json.Bad } {
     match api_error_of(body) {
-        .Some(e) => fail WikiError.ApiError { code: e.code, info: e.info },
+        .Some(e) => fail api_error_to_wiki_error(e),
         .None => (),
     }
     std.json.decode(body) ?

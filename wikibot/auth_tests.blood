@@ -1,0 +1,216 @@
+namespace wikibot.blood
+
+// Tests for auth.blood: user_info, is_logged_in, require_login, login_2fa.
+// Each fake layer answers `query&meta=userinfo` and/or the two-step login flow.
+
+/// Logged-in user fixture (id 123, "Alice", no block fields).
+layer Wiki.AuthUserFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" && has_param(params, "meta", "userinfo") {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{"userinfo":{"id":123,"name":"Alice","groups":["user","autoconfirmed"]}}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for post $action" }
+    }
+}
+
+/// Anonymous caller fixture (id 0, anon true, IP name).
+layer Wiki.AuthAnonFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" && has_param(params, "meta", "userinfo") {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{"userinfo":{"id":0,"name":"203.0.113.5","anon":true}}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for post $action" }
+    }
+}
+
+/// Blocked user fixture (blockid + blockedby present).
+layer Wiki.AuthBlockedFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" && has_param(params, "meta", "userinfo") {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{"userinfo":{"id":123,"name":"Alice","groups":["user"],"blockid":5,"blockedby":"Admin"}}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for post $action" }
+    }
+}
+
+/// Two-step login fixture: only `type=login` returns a logintoken, and
+/// `action=login` succeeds only with lgtoken "logintoken456" and OATHToken "123456".
+layer Wiki.AuthLoginFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" && has_param(params, "meta", "tokens") {
+            let token_type = param_value(params, "type") ?? ""
+            if token_type == "login" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"tokens":{"logintoken":"logintoken456"}}}"#,
+                }
+            }
+            // MediaWiki answers other token types with an empty `query.tokens`.
+            return ApiResponse {
+                ok: true,
+                body: r#"{"batchcomplete":true,"query":{"tokens":{}}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "login" {
+            let lgtoken = param_value(params, "lgtoken") ?? ""
+            if lgtoken != "logintoken456" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"login":{"result":"FAIL","reason":"badtoken","message":"Invalid login token."}}"#,
+                }
+            }
+            let code = param_value(params, "OATHToken") ?? ""
+            if code == "123456" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"login":{"result":"PASS","lgusername":"Alice"}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"login":{"result":"FAIL","reason":"wrongpassword","message":"Incorrect password."}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for post $action" }
+    }
+}
+
+/// Returns a short label for the error `require_login` raises (or "ok").
+fn auth_error_label() -> str needs { Wiki } {
+    try {
+        let _ = require_login() ?
+        "ok"
+    } catch {
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.ApiError { .. } => "apierror",
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.EditConflict => "editconflict",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+test "auth: user_info maps fields and groups" {
+    provide { Wiki.AuthUserFake } {
+        let user = user_info() ?
+        assert user.id == 123
+        assert user.name == "Alice"
+        assert user.anon == false
+        assert user.blocked == false
+        assert user.groups.len() == 2
+        assert user.groups[0] == "user"
+        assert user.groups[1] == "autoconfirmed"
+    }
+}
+
+test "auth: user_info maps anonymous caller" {
+    provide { Wiki.AuthAnonFake } {
+        let user = user_info() ?
+        assert user.id == 0
+        assert user.name == "203.0.113.5"
+        assert user.anon == true
+        assert user.blocked == false
+        assert user.groups.len() == 0
+    }
+}
+
+test "auth: user_info maps blocked user" {
+    provide { Wiki.AuthBlockedFake } {
+        let user = user_info() ?
+        assert user.id == 123
+        assert user.name == "Alice"
+        assert user.anon == false
+        assert user.blocked == true
+    }
+}
+
+test "auth: is_logged_in is true for logged-in user" {
+    provide { Wiki.AuthUserFake } {
+        assert is_logged_in() ? == true
+    }
+}
+
+test "auth: is_logged_in is false for anonymous caller" {
+    provide { Wiki.AuthAnonFake } {
+        assert is_logged_in() ? == false
+    }
+}
+
+test "auth: require_login returns user for logged-in caller" {
+    provide { Wiki.AuthUserFake } {
+        let user = require_login() ?
+        assert user.id == 123
+        assert user.name == "Alice"
+    }
+}
+
+test "auth: require_login fails NotLoggedIn for anonymous caller" {
+    provide { Wiki.AuthAnonFake } {
+        assert auth_error_label() == "notloggedin"
+    }
+}
+
+test "auth: login_2fa succeeds with the correct code" {
+    provide { Wiki.AuthLoginFake } {
+        let result = login_2fa(.User { username: "Alice", password: "secret" }, "123456") ?
+        match result {
+            .LoggedIn { username } => assert username == "Alice",
+            .Failed { reason, message } => fail WikiError.ApiError { code: reason, info: message },
+            .NeedsInteraction { .. } => fail WikiError.ApiError { code: "ui", info: "unexpected UI" },
+        }
+    }
+}
+
+test "auth: login_2fa rejects the wrong code" {
+    provide { Wiki.AuthLoginFake } {
+        let result = login_2fa(.User { username: "Alice", password: "secret" }, "000000") ?
+        match result {
+            .Failed { reason, message } => {
+                assert reason == "wrongpassword"
+                assert message == "Incorrect password."
+            },
+            .LoggedIn { .. } => fail WikiError.ApiError { code: "test", info: "expected failure" },
+            .NeedsInteraction { .. } => fail WikiError.ApiError { code: "ui", info: "unexpected UI" },
+        }
+    }
+}
+
+test "auth: login_2fa sends OATHToken for a bot login" {
+    provide { Wiki.AuthLoginFake } {
+        let result = login_2fa(.Bot { username: "Alice@bot", bot_password: "botsecret" }, "123456") ?
+        match result {
+            .LoggedIn { username } => assert username == "Alice",
+            .Failed { reason, message } => fail WikiError.ApiError { code: reason, info: message },
+            .NeedsInteraction { .. } => fail WikiError.ApiError { code: "ui", info: "unexpected UI" },
+        }
+    }
+}

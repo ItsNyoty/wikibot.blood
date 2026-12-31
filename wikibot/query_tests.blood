@@ -112,6 +112,7 @@ fn query_random_error_label() -> str needs { Wiki } {
         WikiError.HttpError { .. } => "httperror",
         WikiError.JsonError { .. } => "jsonerror",
         WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
         WikiError.EditConflict => "editconflict",
         WikiError.InvalidToken => "invalidtoken",
         std.json.Bad { .. } => "badjson",
