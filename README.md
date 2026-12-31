@@ -14,35 +14,37 @@ Pywikibot is powerful but has a steep learning curve: you juggle `Site`, `Page`,
 
 | You want to... | Write |
 |---|---|
-| Read a page's wikitext | `page_content("Main Page")` |
-| Edit an existing page | `edit_page("Title", "new text", "fix typo")` |
-| Edit with options (minor, watch, section, sectiontitle, baserevid) | `edit_page_with("Title", "new text", options)` |
-| Create a new page | `create_page("Title", "text", "new page")` |
-| Create a new page with options | `create_page_with("Title", "text", options)` |
-| Check whether a page exists / is a redirect / its size | `page_info("Title")` |
-| List a page's revision history | `page_revisions("Title", 10)` |
-| See an HTML diff between two revisions | `diff_revisions(from_revid, to_revid)` |
-| Search the wiki | `search("blood language", 10)` |
-| List pages starting with a prefix | `allpages("Blood", 10)` |
-| List a category's members | `category_members("Category:Science", 20)` |
-| Watch recent changes | `recent_changes(10)` |
-| Look up many titles at once | `page_info_many(titles)` |
-| Log in as a user | `login(.User { username, password })` |
-| Log in as a bot | `login(.Bot { username: "User@botname", bot_password })` |
-| Inspect a site | `site_info()` |
-| Test without a wiki | `provide { Wiki.Fake }` + a canned response |
+| Read a page's wikitext | `wikibot.blood.page_content("Main Page")` |
+| Edit an existing page | `wikibot.blood.edit_page("Title", "new text", "fix typo")` |
+| Edit with options (minor, watch, section, sectiontitle, baserevid) | `wikibot.blood.edit_page_with("Title", "new text", options)` |
+| Create a new page | `wikibot.blood.create_page("Title", "text", "new page")` |
+| Create a new page with options | `wikibot.blood.create_page_with("Title", "text", options)` |
+| Check whether a page exists / is a redirect / its size | `wikibot.blood.page_info("Title")` |
+| List a page's revision history | `wikibot.blood.page_revisions("Title", 10)` |
+| See an HTML diff between two revisions | `wikibot.blood.diff_revisions(from_revid, to_revid)` |
+| Search the wiki | `wikibot.blood.search("blood language", 10)` |
+| List pages starting with a prefix | `wikibot.blood.allpages("Blood", 10)` |
+| List a category's members | `wikibot.blood.category_members("Category:Science", 20)` |
+| Watch recent changes | `wikibot.blood.recent_changes(10)` |
+| Look up many titles at once | `wikibot.blood.page_info_many(titles)` |
+| Log in as a user | `wikibot.blood.login(.User { username, password })` |
+| Log in as a bot | `wikibot.blood.login(.Bot { username: "User@botname", bot_password })` |
+| Inspect a site | `wikibot.blood.site_info()` |
+| Test without a wiki | `provide { wikibot.blood.Wiki.Fake }` + a canned response |
 
-Every action declares `needs { Wiki }`, so your production code provides `Wiki.Live` (real HTTP) and your tests provide `Wiki.Fake` (canned responses). No token juggling just to read a page.
+Every action declares `needs { wikibot.blood.Wiki }`, so your production code provides `Wiki.Live` (real HTTP) and your tests provide `Wiki.Fake` (canned responses). No token juggling just to read a page.
 
 ## Your first script
+
+Blood has no imports: a dependency's public items are written with the package name in front. Every library call below is `wikibot.blood.<item>` — `wikibot.blood.page_content(...)`, `wikibot.blood.EditOptions.new()`, `wikibot.blood.Wiki.Fake`, `wikibot.blood.WikiError`. Your own files start with `namespace mywiki` Prose sometimes uses the short name (`Wiki.Live`, `WikiError`) for readability; in code always write the `wikibot.blood.` prefix.
 
 ```rust
 namespace mywiki
 
 /// Fetch the wikitext of "Blood (programming language)" and print its first line.
 pub fn main() -> u8 {
-    provide { Wiki.Live } {
-        let content = page_content("Blood (programming language)") ?
+    provide { wikibot.blood.Wiki.Live } {
+        let content = wikibot.blood.page_content("Blood (programming language)") ?
         std.sys.Stdio.write_out(content.text.to_str()? as [u8]) ?
     }
     0
@@ -65,6 +67,7 @@ Package {
         Dep { name: "tls.awslc", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] }
     ]
     grants: [
+        Grant { source: .Blood, via: ["wikibot.blood", "http", "schedule"], caps: [.Clock] }
         Grant { source: .Blood, via: ["wikibot.blood", "http"], caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Grant { source: .Blood, via: ["wikibot.blood", "http", "tls.io"], caps: [.Fs, .Net] }
     ]
@@ -94,7 +97,7 @@ WIKI_USER_AGENT="mybot/1.0 (https://example.org/mybot; me@example.org)" blood ru
 ## Reading a page
 
 ```rust
-let content = page_content("Blood (programming language)") ?
+let content = wikibot.blood.page_content("Blood (programming language)") ?
 // content.pageid, content.title, content.revid, content.text
 std.sys.Stdio.write_out(content.text.to_str()? as [u8]) ?
 ```
@@ -108,7 +111,7 @@ Editing and creating pages needs an authenticated session. `login` runs the two-
 ### As a user
 
 ```rust
-let result = login(.User { username: "MyName", password: "my-password" }) ?
+let result = wikibot.blood.login(.User { username: "MyName", password: "my-password" }) ?
 match result {
     .LoggedIn { username } => std.sys.Stdio.eprintln("logged in as $username")?,
     .Failed { reason, message } => std.sys.Stdio.eprintln("login failed: $reason — $message")?,
@@ -121,7 +124,7 @@ match result {
 BotPasswords are the recommended way to run a bot. Create one at `Special:BotPasswords`; the username is `YourUsername@botpasswordname` and the password is the generated secret:
 
 ```rust
-let result = login(.Bot { username: "MyName@mybot", bot_password: "the-generated-secret" }) ?
+let result = wikibot.blood.login(.Bot { username: "MyName@mybot", bot_password: "the-generated-secret" }) ?
 ```
 
 Both forms use the same `action=login` endpoint; only the credentials differ.
@@ -141,7 +144,7 @@ Both forms use the same `action=login` endpoint; only the credentials differ.
 Editing needs a logged-in session (see above). The framework fetches a fresh `csrftoken` for you. Edits are sent as form-encoded POSTs via `Wiki.request_post("edit", ...)`, because MediaWiki rejects `action=edit` over GET (`Wiki.request` is GET only; `login` also uses `request_post`). This applies to `edit_page`, `edit_page_with`, `create_page` and `create_page_with`:
 
 ```rust
-let updated = edit_page("My sandbox", "Hello from wikibot.blood!", "test edit") ?
+let updated = wikibot.blood.edit_page("My sandbox", "Hello from wikibot.blood!", "test edit") ?
 // updated.revid is the new revision id
 ```
 
@@ -152,7 +155,7 @@ let updated = edit_page("My sandbox", "Hello from wikibot.blood!", "test edit") 
 For minor edits, bot flags, watchlisting, section edits, or conflict detection, use `edit_page_with` with an `EditOptions` struct. Start from `EditOptions.new()` and set only the fields you need:
 
 ```rust
-let opts = EditOptions.new()
+let opts = wikibot.blood.EditOptions.new()
 opts.summary = "fix typo"
 opts.minor = true
 opts.watch = .Some(true)            // Some(true) = watch, Some(false) = unwatch, None = no change
@@ -160,7 +163,7 @@ opts.watch = .Some(true)            // Some(true) = watch, Some(false) = unwatch
 // opts.sectiontitle = .Some("New section")  // title for a new section (with section = Some("new"))
 opts.baserevid = .Some(content.revid)  // fail with EditConflict if the page changed since you read it
 
-let outcome = edit_page_with("My sandbox", "Hello from wikibot.blood!", opts) ?
+let outcome = wikibot.blood.edit_page_with("My sandbox", "Hello from wikibot.blood!", opts) ?
 // outcome.pageid, outcome.title, outcome.oldrevid, outcome.newrevid
 // outcome.result is "Success" or "NoChange"
 ```
@@ -187,17 +190,17 @@ When you submit the same text that is already on the page (for example with a no
 `create_page` sends `createonly=1`, so MediaWiki refuses if the title already exists:
 
 ```rust
-let created = create_page("My new page", "Welcome!", "new page") ?
+let created = wikibot.blood.create_page("My new page", "Welcome!", "new page") ?
 ```
 
 `create_page(title, text, summary)` is the simple wrapper, matching `edit_page`. For options, use `create_page_with` — it takes the same `EditOptions`, sends `createonly=1`, retries once on `badtoken`, and returns an `EditOutcome`:
 
 ```rust
-let opts = EditOptions.new()
+let opts = wikibot.blood.EditOptions.new()
 opts.summary = "new page"
 opts.watch = .Some(true)
 
-let created = create_page_with("My new page", "Welcome!", opts) ?
+let created = wikibot.blood.create_page_with("My new page", "Welcome!", opts) ?
 ```
 
 ## Page info
@@ -205,7 +208,7 @@ let created = create_page_with("My new page", "Welcome!", opts) ?
 `page_info(title)` asks MediaWiki for basic facts about a page (`prop=info`). It does **not** fail for a missing or invalid page — check `exists` instead (`exists` is true only when `pageid > 0` and the page is neither missing nor invalid):
 
 ```rust
-let info = page_info("Blood (programming language)") ?
+let info = wikibot.blood.page_info("Blood (programming language)") ?
 if info.exists {
     std.sys.Stdio.write_out("size: ${info.size} bytes, last rev ${info.lastrevid}\n".to_str()? as [u8]) ?
 } else {
@@ -220,7 +223,7 @@ if info.exists {
 `page_revisions(title, limit)` returns up to `limit` revisions, **newest first**. `limit` is clamped to `1..=500` (MediaWiki's per-request cap for anonymous callers):
 
 ```rust
-let revisions = page_revisions("Blood (programming language)", 5) ?
+let revisions = wikibot.blood.page_revisions("Blood (programming language)", 5) ?
 let i: u64 = 0
 loop (i: u64 = i) {
     if i >= revisions.len() { break }
@@ -239,54 +242,54 @@ Each `Revision` has `revid`, `parentid`, `user`, `timestamp`, and `comment`. Lik
 `diff_revisions(from_revid, to_revid)` calls `action=compare` and returns the diff as an HTML fragment:
 
 ```rust
-let html = diff_revisions(12345, 12346) ?
+let html = wikibot.blood.diff_revisions(12345, 12346) ?
 std.sys.Stdio.write_out(html.to_str()? as [u8]) ?
 ```
 
 ## Queries and listings
 
-v0.3 adds helpers that find and enumerate content. Every list function returns a `Vec` (empty when nothing matches) and all of them take `needs { Wiki } fails { WikiError, std.json.Bad }`, so they work with `Wiki.Live` and any fake layer.
+v0.3 adds helpers that find and enumerate content. Every list function returns a `Vec` (empty when nothing matches) and all of them take `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`, so they work with `Wiki.Live` and any fake layer.
 
 | You want to... | Write | Returns |
 |---|---|---|
-| Full-text search | `search("blood language", 10)` | `Vec<SearchResult>` |
-| Title suggestions for a prefix | `prefixsearch("Blo", 10)` | `Vec<SearchSuggestion>` |
-| List main-namespace pages by prefix | `allpages("Blood", 10)` | `Vec<Page>` |
-| Get one random page | `random_page()` | `Page` |
-| Look up info for many titles | `page_info_many(titles)` | `Vec<PageInfo>` |
-| Page properties | `page_props("Title")` | `Vec<PageProp>` |
-| Interlanguage links | `langlinks("Title")` | `Vec<LangLink>` |
-| External links | `extlinks("Title")` | `Vec<ExtLink>` |
-| Coordinates | `coordinates("Title")` | `Vec<Coordinate>` |
-| Recent changes | `recent_changes(10)` | `Vec<RecentChange>` |
-| Newly created pages | `new_pages(10)` | `Vec<NewPage>` |
-| Log events | `log_events(10)` | `Vec<LogEvent>` |
-| A user's contributions | `user_contribs("Alice", 10)` | `Vec<Contribution>` |
-| Members of a category | `category_members("Category:Science", 10)` | `Vec<Page>` |
-| Pages transcluding a template | `embedded_in("Template:Stub", 10)` | `Vec<Page>` |
-| Pages linking to a page | `backlinks("Title", 10)` | `Vec<Page>` |
-| Pages linking here (`prop=linkshere`) | `links_here("Title", 10)` | `Vec<Page>` |
-| Pages using a file | `image_usage("File:Example.png", 10)` | `Vec<Page>` |
+| Full-text search | `wikibot.blood.search("blood language", 10)` | `Vec<SearchResult>` |
+| Title suggestions for a prefix | `wikibot.blood.prefixsearch("Blo", 10)` | `Vec<SearchSuggestion>` |
+| List main-namespace pages by prefix | `wikibot.blood.allpages("Blood", 10)` | `Vec<Page>` |
+| Get one random page | `wikibot.blood.random_page()` | `wikibot.blood.Page` |
+| Look up info for many titles | `wikibot.blood.page_info_many(titles)` | `Vec<PageInfo>` |
+| Page properties | `wikibot.blood.page_props("Title")` | `Vec<PageProp>` |
+| Interlanguage links | `wikibot.blood.langlinks("Title")` | `Vec<LangLink>` |
+| External links | `wikibot.blood.extlinks("Title")` | `Vec<ExtLink>` |
+| Coordinates | `wikibot.blood.coordinates("Title")` | `Vec<Coordinate>` |
+| Recent changes | `wikibot.blood.recent_changes(10)` | `Vec<RecentChange>` |
+| Newly created pages | `wikibot.blood.new_pages(10)` | `Vec<NewPage>` |
+| Log events | `wikibot.blood.log_events(10)` | `Vec<LogEvent>` |
+| A user's contributions | `wikibot.blood.user_contribs("Alice", 10)` | `Vec<Contribution>` |
+| Members of a category | `wikibot.blood.category_members("Category:Science", 10)` | `Vec<Page>` |
+| Pages transcluding a template | `wikibot.blood.embedded_in("Template:Stub", 10)` | `Vec<Page>` |
+| Pages linking to a page | `wikibot.blood.backlinks("Title", 10)` | `Vec<Page>` |
+| Pages linking here (`prop=linkshere`) | `wikibot.blood.links_here("Title", 10)` | `Vec<Page>` |
+| Pages using a file | `wikibot.blood.image_usage("File:Example.png", 10)` | `Vec<Page>` |
 
 Small examples:
 
 ```rust
 // Full-text search — each hit has title, ns, pageid, size, wordcount, timestamp, snippet.
-let hits = search("blood language", 5) ?
+let hits = wikibot.blood.search("blood language", 5) ?
 match hits.get_cloned(0) {
     .Some(hit) => std.sys.Stdio.eprintln("${hit.title}: ${hit.snippet}")?,
     .None => std.sys.Stdio.eprintln("no results")?,
 }
 
 // List main-namespace pages whose titles start with "Blood".
-let pages = allpages("Blood", 10) ?
+let pages = wikibot.blood.allpages("Blood", 10) ?
 // each Page has pageid, ns, title
 
 // List members of a category.
-let members = category_members("Category:Science", 20) ?
+let members = wikibot.blood.category_members("Category:Science", 20) ?
 
 // Watch recent changes — newest first.
-let changes = recent_changes(10) ?
+let changes = wikibot.blood.recent_changes(10) ?
 // changes[0] has rcid, revid, old_revid, ns, title, pageid, user, timestamp, comment, size
 ```
 
@@ -308,7 +311,7 @@ List functions that take a `limit`:
 
 ```rust
 let titles: Vec<str> = ["Blood (programming language)", "No such page xyzzy"]
-let infos = page_info_many(titles) ?
+let infos = wikibot.blood.page_info_many(titles) ?
 // infos[0].exists == true, infos[1].exists == false
 ```
 
@@ -333,12 +336,12 @@ The canonical API is a set of plain functions that take a **title string**: `pag
 Every function that calls the API `fails { WikiError }`. Handle what matters:
 
 ```rust
-match page_content("No such page xyzzy") {
+match wikibot.blood.page_content("No such page xyzzy") {
     .Ok(c) => std.sys.Stdio.write_out(c.text.to_str()? as [u8])?,
     .Err(e) => match e {
-        WikiError.PageNotFound { title } => std.sys.Stdio.eprintln("missing: $title")?,
-        WikiError.ApiError { code, info } => std.sys.Stdio.eprintln("api $code: $info")?,
-        WikiError.EditConflict => std.sys.Stdio.eprintln("the page changed; re-read it and try again")?,
+        wikibot.blood.WikiError.PageNotFound { title } => std.sys.Stdio.eprintln("missing: $title")?,
+        wikibot.blood.WikiError.ApiError { code, info } => std.sys.Stdio.eprintln("api $code: $info")?,
+        wikibot.blood.WikiError.EditConflict => std.sys.Stdio.eprintln("the page changed; re-read it and try again")?,
         e => std.sys.Stdio.eprintln("error: $e")?,
     },
 }
@@ -359,8 +362,8 @@ Provide `Wiki.Fake`; it dispatches canned responses by action, so no network and
 
 ```rust
 test "page_content reads wikitext" {
-    provide { Wiki.Fake } {
-        let content = page_content("Main Page") ?
+    provide { wikibot.blood.Wiki.Fake } {
+        let content = wikibot.blood.page_content("Main Page") ?
         assert content.title == "Main Page"
         assert content.text == "Hello world"
     }
@@ -372,17 +375,17 @@ test "page_content reads wikitext" {
 For finer control (errors, `badtoken`, edit conflicts, specific option checks), define your own layer implementing `Wiki`:
 
 ```rust
-layer Wiki.MyFake: Wiki {
-    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+layer Wiki.MyFake: wikibot.blood.Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> wikibot.blood.ApiResponse fails { wikibot.blood.WikiError } {
         // return ApiResponse { ok: true, body: "..." } for the actions you need
     }
-    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+    fn request_post(action: str, params: Vec<(str, str)>) -> wikibot.blood.ApiResponse fails { wikibot.blood.WikiError } {
         // edits and login arrive here
     }
 }
 ```
 
-Then `provide { Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes — `Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`.
+Then `provide { wikibot.blood.Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes — `Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`.
 
 At v0.3 the suite picks 81 tests under `blood test --engine vm`: 79 pass, and the 2 failures are the pre-existing VM deep-JSON `page_content` limitation (use the native engine or a fake for those).
 
@@ -390,25 +393,25 @@ At v0.3 the suite picks 81 tests under `blood test --engine vm`: 79 pass, and th
 
 | Model | What it holds |
 |---|---|
-| `Page` | `pageid`, `ns`, `title` (data model only — no page-object methods) |
-| `PageContent` | `pageid`, `title`, `revid`, `text` (the wikitext) |
-| `PageInfo` | `pageid`, `ns`, `title`, `exists`, `is_redirect`, `size`, `lastrevid`, `contentmodel` |
-| `Revision` | `revid`, `parentid`, `user`, `timestamp`, `comment` |
-| `EditOptions` | `summary`, `minor`, `bot`, `watch`, `section`, `sectiontitle`, `baserevid`, `content_model` |
-| `EditOutcome` | `pageid`, `title`, `oldrevid`, `newrevid`, `result` (`"Success"` or `"NoChange"`; MediaWiki `nochange: true` maps to `"NoChange"` with `newrevid == 0`) |
-| `User` | `name`, `id`, `groups` |
-| `SiteInfo` | `sitename`, `server`, `wikiid`, `generator` |
-| `EditToken` | `token` (the edit/csrf token) |
-| `SearchResult` | `title`, `ns`, `pageid`, `size`, `wordcount`, `timestamp`, `snippet` |
-| `SearchSuggestion` | `title`, `ns`, `pageid` |
-| `PageProp` | `name`, `value` |
-| `LangLink` | `lang`, `title` |
-| `ExtLink` | `url` |
-| `Coordinate` | `lat`, `lon`, `primary`, `globe`, `name` |
-| `RecentChange` | `rcid`, `revid`, `old_revid`, `ns`, `title`, `pageid`, `user`, `timestamp`, `comment`, `size` |
-| `NewPage` | `pageid`, `ns`, `title`, `revid`, `user`, `timestamp`, `comment`, `size` |
-| `LogEvent` | `logid`, `ns`, `title`, `pageid`, `logtype`, `logaction`, `user`, `timestamp`, `comment` |
-| `Contribution` | `revid`, `parentid`, `user`, `timestamp`, `comment`, `ns`, `title`, `pageid`, `size` |
+| `wikibot.blood.Page` | `pageid`, `ns`, `title` (data model only — no page-object methods) |
+| `wikibot.blood.PageContent` | `pageid`, `title`, `revid`, `text` (the wikitext) |
+| `wikibot.blood.PageInfo` | `pageid`, `ns`, `title`, `exists`, `is_redirect`, `size`, `lastrevid`, `contentmodel` |
+| `wikibot.blood.Revision` | `revid`, `parentid`, `user`, `timestamp`, `comment` |
+| `wikibot.blood.EditOptions` | `summary`, `minor`, `bot`, `watch`, `section`, `sectiontitle`, `baserevid`, `content_model` |
+| `wikibot.blood.EditOutcome` | `pageid`, `title`, `oldrevid`, `newrevid`, `result` (`"Success"` or `"NoChange"`; MediaWiki `nochange: true` maps to `"NoChange"` with `newrevid == 0`) |
+| `wikibot.blood.User` | `name`, `id`, `groups` |
+| `wikibot.blood.SiteInfo` | `sitename`, `server`, `wikiid`, `generator` |
+| `wikibot.blood.EditToken` | `token` (the edit/csrf token) |
+| `wikibot.blood.SearchResult` | `title`, `ns`, `pageid`, `size`, `wordcount`, `timestamp`, `snippet` |
+| `wikibot.blood.SearchSuggestion` | `title`, `ns`, `pageid` |
+| `wikibot.blood.PageProp` | `name`, `value` |
+| `wikibot.blood.LangLink` | `lang`, `title` |
+| `wikibot.blood.ExtLink` | `url` |
+| `wikibot.blood.Coordinate` | `lat`, `lon`, `primary`, `globe`, `name` |
+| `wikibot.blood.RecentChange` | `rcid`, `revid`, `old_revid`, `ns`, `title`, `pageid`, `user`, `timestamp`, `comment`, `size` |
+| `wikibot.blood.NewPage` | `pageid`, `ns`, `title`, `revid`, `user`, `timestamp`, `comment`, `size` |
+| `wikibot.blood.LogEvent` | `logid`, `ns`, `title`, `pageid`, `logtype`, `logaction`, `user`, `timestamp`, `comment` |
+| `wikibot.blood.Contribution` | `revid`, `parentid`, `user`, `timestamp`, `comment`, `ns`, `title`, `pageid`, `size` |
 
 The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. So you can decode API responses yourself with `std.json.decode`.
 
