@@ -75,6 +75,59 @@ Goal: real authenticated bots.
 - ⬜ 2FA completion flow (use `LoginResult.NeedsInteraction`)
 - ⬜ Cross-wiki / CentralAuth notes
 
+### OAuth 2.0 grant options (scope reference)
+
+When registering an OAuth 2.0 consumer for the bot, the tool requests these grants; the resulting access token carries them, and `Wiki.Live` sends it as `Authorization: Bearer <token>` when `WIKI_ACCESS_TOKEN` is set. Document and cover each grant so bot authors know what their token can do:
+
+**Read & basic**
+- ⬜ Basic rights
+- ⬜ High-volume (bot) access
+- ⬜ View your watchlist
+- ⬜ Read my notifications
+- ⬜ Access private information
+
+**Editing**
+- ⬜ Edit existing pages
+- ⬜ Edit protected pages (risk rating: vandalism)
+- ⬜ Create, edit, and move pages
+- ⬜ Edit your user CSS/JSON/JavaScript (risk rating: security)
+- ⬜ Edit your user preferences and JSON configuration (risk rating: security)
+- ⬜ Edit the MediaWiki namespace and sitewide/user JSON (risk rating: vandalism)
+- ⬜ Edit sitewide and user CSS/JS (risk rating: security)
+- ⬜ Edit your watchlist
+
+**Files**
+- ⬜ Upload new files
+- ⬜ Upload, replace, and move files
+
+**Patrol & moderation**
+- ⬜ Patrol changes to pages
+- ⬜ Rollback changes to pages
+- ⬜ Block and unblock users (risk rating: vandalism)
+- ⬜ View deleted files and pages (risk rating: vandalism)
+- ⬜ View restricted log entries (risk rating: security)
+- ⬜ Delete pages, revisions, and log entries (risk rating: vandalism)
+- ⬜ Hide users and suppress revisions (risk rating: security)
+- ⬜ Protect and unprotect pages (risk rating: vandalism)
+- ⬜ Merge page histories (risk rating: vandalism)
+- ⬜ Import revisions (risk rating: security)
+
+**Account & misc**
+- ⬜ Send email to other users (risk rating: security)
+- ⬜ Create accounts (risk rating: security)
+- ⬜ Manage your login sessions
+- ⬜ Create short URLs
+- ⬜ Manage your OAuth clients (risk rating: internal)
+- ⬜ Access two-factor authentication (OATH) information for self and others (risk rating: internal)
+
+**Global & advanced**
+- ⬜ Globally block or unblock a user (risk rating: vandalism)
+- ⬜ Manage global account status (risk rating: security)
+- ⬜ Forcibly create a local account for a global account (risk rating: vandalism)
+- ⬜ Access protected variables in Abuse Filters
+- ⬜ Access checkuser data (risk rating: security)
+- ⬜ Access checkuser data for temporary accounts
+
 **Acceptance:** login + edit against a real wiki via a bot password works end-to-end.
 
 ---
