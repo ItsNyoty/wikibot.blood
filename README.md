@@ -2,8 +2,6 @@
   <img src="logo.png" alt="wikibot.blood" width="600">
 </p>
 
-# wikibot.blood
-
 A MediaWiki client framework for [Blood](https://github.com/anomalyco/blood), inspired by [pywikibot](https://www.mediawiki.org/wiki/Pywikibot).
 
 Read, create and edit pages on any MediaWiki site — Wikipedia, Wiktionary, Wikimedia Commons, or your own wiki — with a fake layer so you can test without a real wiki or an account.
