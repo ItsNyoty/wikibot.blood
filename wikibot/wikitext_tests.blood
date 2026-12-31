@@ -1,0 +1,513 @@
+namespace wikibot.blood
+
+// Tests for wikitext.blood: links, categories, parameters, templates, sections.
+
+// ----- parse_links -----
+
+test "wikitext: parse_links finds plain links" {
+    let links = parse_links("See [[Foo]] and [[Bar]] for details.")
+    assert links.len() == 2
+    assert links[0].target == "Foo"
+    assert links[0].label == "Foo"
+    assert links[1].target == "Bar"
+    assert links[1].label == "Bar"
+}
+
+test "wikitext: parse_links handles labelled links and trimming" {
+    let links = parse_links("A [[Foo|Bar label]] and [[  Baz  |  Qux  ]].")
+    assert links.len() == 2
+    assert links[0].target == "Foo"
+    assert links[0].label == "Bar label"
+    assert links[1].target == "Baz"
+    assert links[1].label == "Qux"
+}
+
+test "wikitext: parse_links keeps extra pipes in the label" {
+    let links = parse_links("[[A|b|c]]")
+    assert links.len() == 1
+    assert links[0].target == "A"
+    assert links[0].label == "b|c"
+}
+
+test "wikitext: parse_links defaults an empty label to the target" {
+    let links = parse_links("[[Foo|]]")
+    assert links.len() == 1
+    assert links[0].target == "Foo"
+    assert links[0].label == "Foo"
+}
+
+test "wikitext: parse_links skips category, file, and image links case-insensitively" {
+    let links = parse_links("[[Category:Things]] [[category:More|k]] [[File:X.png|thumb]] [[file:Y.svg]] [[Image:Z.jpg]] [[image:W.png|caption]] [[Real]]")
+    assert links.len() == 1
+    assert links[0].target == "Real"
+    assert links[0].label == "Real"
+}
+
+test "wikitext: parse_links ignores unclosed links and recovers on the next link" {
+    let links = parse_links("[[Foo")
+    assert links.len() == 0
+    let more = parse_links("[[unclosed\n[[Real]]")
+    assert more.len() == 1
+    assert more[0].target == "Real"
+    let mixed = parse_links("[[Foo]] [[Bar")
+    assert mixed.len() == 1
+    assert mixed[0].target == "Foo"
+}
+
+test "wikitext: parse_links skips empty targets" {
+    let links = parse_links("[[]] [[|label]] [[Ok]]")
+    assert links.len() == 1
+    assert links[0].target == "Ok"
+}
+
+test "wikitext: parse_links scans links inside templates (documented limitation)" {
+    let links = parse_links("{{Infobox|image=[[File:X.png]]|link=[[Foo|Bar]]}}")
+    assert links.len() == 1
+    assert links[0].target == "Foo"
+    assert links[0].label == "Bar"
+}
+
+test "wikitext: parse_links handles unicode targets" {
+    let links = parse_links("[[München|Munich]] and [[東京]]")
+    assert links.len() == 2
+    assert links[0].target == "München"
+    assert links[0].label == "Munich"
+    assert links[1].target == "東京"
+    assert links[1].label == "東京"
+}
+
+// ----- parse_categories -----
+
+test "wikitext: parse_categories finds simple categories" {
+    let cats = parse_categories("Text [[Category:Science]] more")
+    assert cats.len() == 1
+    assert cats[0].name == "Science"
+    assert cats[0].sortkey == ""
+}
+
+test "wikitext: parse_categories reads sort keys" {
+    let cats = parse_categories("[[Category:People|Doe, John]]")
+    assert cats.len() == 1
+    assert cats[0].name == "People"
+    assert cats[0].sortkey == "Doe, John"
+}
+
+test "wikitext: parse_categories matches the prefix case-insensitively" {
+    let cats = parse_categories("[[category:Music]] [[CATEGORY:Art|Key]] [[CaTeGoRy:Films]]")
+    assert cats.len() == 3
+    assert cats[0].name == "Music"
+    assert cats[0].sortkey == ""
+    assert cats[1].name == "Art"
+    assert cats[1].sortkey == "Key"
+    assert cats[2].name == "Films"
+    assert cats[2].sortkey == ""
+}
+
+test "wikitext: parse_categories trims name and sort key" {
+    let cats = parse_categories("[[ Category:Math | sort me ]]")
+    assert cats.len() == 1
+    assert cats[0].name == "Math"
+    assert cats[0].sortkey == "sort me"
+}
+
+test "wikitext: parse_categories ignores other links and empty names" {
+    let cats = parse_categories("[[Foo]] [[Category:]] [[Category:Real]] [[Category:Other|x]] [[File:X.png]]")
+    assert cats.len() == 2
+    assert cats[0].name == "Real"
+    assert cats[0].sortkey == ""
+    assert cats[1].name == "Other"
+    assert cats[1].sortkey == "x"
+}
+
+test "wikitext: parse_categories handles multiple categories on one line" {
+    let cats = parse_categories("[[Category:A]][[Category:B|b]][[Category:C|]]")
+    assert cats.len() == 3
+    assert cats[0].name == "A"
+    assert cats[1].name == "B"
+    assert cats[1].sortkey == "b"
+    assert cats[2].name == "C"
+    assert cats[2].sortkey == ""
+}
+
+// ----- parse_parameters -----
+
+test "wikitext: parse_parameters finds parameters without defaults" {
+    let params = parse_parameters("Hello {{{name}}}!")
+    assert params.len() == 1
+    assert params[0].name == "name"
+    assert params[0].default == ""
+}
+
+test "wikitext: parse_parameters reads defaults and trims" {
+    let params = parse_parameters("{{{ name | default value }}}")
+    assert params.len() == 1
+    assert params[0].name == "name"
+    assert params[0].default == "default value"
+}
+
+test "wikitext: parse_parameters handles several parameters" {
+    let params = parse_parameters("{{{a}}} and {{{b|x}}} and {{{c|}}}")
+    assert params.len() == 3
+    assert params[0].name == "a"
+    assert params[0].default == ""
+    assert params[1].name == "b"
+    assert params[1].default == "x"
+    assert params[2].name == "c"
+    assert params[2].default == ""
+}
+
+test "wikitext: parse_parameters keeps extra pipes in the default" {
+    let params = parse_parameters("{{{x|a|b}}}")
+    assert params.len() == 1
+    assert params[0].name == "x"
+    assert params[0].default == "a|b"
+}
+
+test "wikitext: parse_parameters handles templates in defaults" {
+    let params = parse_parameters("{{{x|{{t}}}}}")
+    assert params.len() == 1
+    assert params[0].name == "x"
+    assert params[0].default == "{{t}}"
+}
+
+test "wikitext: parse_parameters handles nested parameters in defaults" {
+    let params = parse_parameters("{{{a|{{{b}}}}}}")
+    assert params.len() == 1
+    assert params[0].name == "a"
+    assert params[0].default == "{{{b}}}"
+}
+
+test "wikitext: parse_parameters does not confuse templates with parameters" {
+    let params = parse_parameters("{{cite|author={{{author|Anon}}}|year=2020}}")
+    assert params.len() == 1
+    assert params[0].name == "author"
+    assert params[0].default == "Anon"
+    let none = parse_parameters("{{plain|a|b}}")
+    assert none.len() == 0
+}
+
+test "wikitext: parse_parameters ignores unclosed and empty parameters" {
+    let params = parse_parameters("{{{oops and {{{}}} and {{{ok}}}")
+    assert params.len() == 1
+    assert params[0].name == "ok"
+    assert params[0].default == ""
+}
+
+// ----- parse_templates -----
+
+test "wikitext: parse_templates finds a simple template" {
+    let tpls = parse_templates("Before {{Stub}} after")
+    assert tpls.len() == 1
+    assert tpls[0].name == "Stub"
+    assert tpls[0].params.len() == 0
+}
+
+test "wikitext: parse_templates numbers positional parameters" {
+    let tpls = parse_templates("{{cite|book|author}}")
+    assert tpls.len() == 1
+    assert tpls[0].name == "cite"
+    assert tpls[0].params.len() == 2
+    assert tpls[0].params[0].name == "1"
+    assert tpls[0].params[0].value == "book"
+    assert tpls[0].params[1].name == "2"
+    assert tpls[0].params[1].value == "author"
+}
+
+test "wikitext: parse_templates reads named parameters" {
+    let tpls = parse_templates("{{cite|title=Book|year=2020}}")
+    assert tpls.len() == 1
+    assert tpls[0].name == "cite"
+    assert tpls[0].params.len() == 2
+    assert tpls[0].params[0].name == "title"
+    assert tpls[0].params[0].value == "Book"
+    assert tpls[0].params[1].name == "year"
+    assert tpls[0].params[1].value == "2020"
+}
+
+test "wikitext: parse_templates mixes positional and named parameters" {
+    let tpls = parse_templates("{{t|a|k=v|b}}")
+    assert tpls.len() == 1
+    assert tpls[0].params.len() == 3
+    assert tpls[0].params[0].name == "1"
+    assert tpls[0].params[0].value == "a"
+    assert tpls[0].params[1].name == "k"
+    assert tpls[0].params[1].value == "v"
+    assert tpls[0].params[2].name == "2"
+    assert tpls[0].params[2].value == "b"
+}
+
+test "wikitext: parse_templates keeps nested templates in parameter values" {
+    let tpls = parse_templates("{{outer|{{inner|a}}|k=v}}")
+    assert tpls.len() == 1
+    assert tpls[0].name == "outer"
+    assert tpls[0].params.len() == 2
+    assert tpls[0].params[0].name == "1"
+    assert tpls[0].params[0].value == "{{inner|a}}"
+    assert tpls[0].params[1].name == "k"
+    assert tpls[0].params[1].value == "v"
+}
+
+test "wikitext: parse_templates keeps nested templates in named values" {
+    let tpls = parse_templates("{{t|k={{inner|x|y}}|j=2}}")
+    assert tpls.len() == 1
+    assert tpls[0].params.len() == 2
+    assert tpls[0].params[0].name == "k"
+    assert tpls[0].params[0].value == "{{inner|x|y}}"
+    assert tpls[0].params[1].name == "j"
+    assert tpls[0].params[1].value == "2"
+}
+
+test "wikitext: parse_templates trims name, parameters, and values" {
+    let tpls = parse_templates("{{ cite | a | k = v }}")
+    assert tpls.len() == 1
+    assert tpls[0].name == "cite"
+    assert tpls[0].params.len() == 2
+    assert tpls[0].params[0].name == "1"
+    assert tpls[0].params[0].value == "a"
+    assert tpls[0].params[1].name == "k"
+    assert tpls[0].params[1].value == "v"
+}
+
+test "wikitext: parse_templates keeps only the first equals as the name separator" {
+    let tpls = parse_templates("{{t|expr=a=b}}")
+    assert tpls.len() == 1
+    assert tpls[0].params.len() == 1
+    assert tpls[0].params[0].name == "expr"
+    assert tpls[0].params[0].value == "a=b"
+}
+
+test "wikitext: parse_templates does not split pipes inside links or equals inside links" {
+    let tpls = parse_templates("{{t|[[Foo|Bar]]|link=[[A|b=c]]}}")
+    assert tpls.len() == 1
+    assert tpls[0].params.len() == 2
+    assert tpls[0].params[0].name == "1"
+    assert tpls[0].params[0].value == "[[Foo|Bar]]"
+    assert tpls[0].params[1].name == "link"
+    assert tpls[0].params[1].value == "[[A|b=c]]"
+}
+
+test "wikitext: parse_templates handles parameter braces inside templates" {
+    let tpls = parse_templates("{{t|{{{p|d}}}|k=v}}")
+    assert tpls.len() == 1
+    assert tpls[0].name == "t"
+    assert tpls[0].params.len() == 2
+    assert tpls[0].params[0].name == "1"
+    assert tpls[0].params[0].value == "{{{p|d}}}"
+    assert tpls[0].params[1].name == "k"
+    assert tpls[0].params[1].value == "v"
+}
+
+test "wikitext: parse_templates counts empty positional parameters" {
+    let tpls = parse_templates("{{t|a||b}}")
+    assert tpls.len() == 1
+    assert tpls[0].params.len() == 3
+    assert tpls[0].params[0].name == "1"
+    assert tpls[0].params[0].value == "a"
+    assert tpls[0].params[1].name == "2"
+    assert tpls[0].params[1].value == ""
+    assert tpls[0].params[2].name == "3"
+    assert tpls[0].params[2].value == "b"
+}
+
+test "wikitext: parse_templates finds multiple top-level templates" {
+    let tpls = parse_templates("{{a}}{{b|x}} and {{c|k=v}}")
+    assert tpls.len() == 3
+    assert tpls[0].name == "a"
+    assert tpls[0].params.len() == 0
+    assert tpls[1].name == "b"
+    assert tpls[1].params.len() == 1
+    assert tpls[1].params[0].value == "x"
+    assert tpls[2].name == "c"
+    assert tpls[2].params[0].name == "k"
+    assert tpls[2].params[0].value == "v"
+}
+
+test "wikitext: parse_templates ignores unclosed templates and does not treat parameters as templates" {
+    let tpls = parse_templates("{{foo")
+    assert tpls.len() == 0
+    let mixed = parse_templates("{{a}} {{b")
+    assert mixed.len() == 1
+    assert mixed[0].name == "a"
+    let param_only = parse_templates("{{{x|y}}}")
+    assert param_only.len() == 0
+}
+
+test "wikitext: parse_templates handles nested template in parameter default inside template" {
+    let tpls = parse_templates("{{a|{{{p|{{b}}}}}|k=v}}")
+    assert tpls.len() == 1
+    assert tpls[0].name == "a"
+    assert tpls[0].params.len() == 2
+    assert tpls[0].params[0].name == "1"
+    assert tpls[0].params[0].value == "{{{p|{{b}}}}}"
+    assert tpls[0].params[1].name == "k"
+    assert tpls[0].params[1].value == "v"
+}
+
+// ----- parse_sections -----
+
+test "wikitext: parse_sections keeps intro before the first heading" {
+    let secs = parse_sections("Intro line\n== History ==\nBody line")
+    assert secs.len() == 2
+    assert secs[0].level == 0
+    assert secs[0].heading == ""
+    assert secs[0].text == "Intro line"
+    assert secs[1].level == 2
+    assert secs[1].heading == "History"
+    assert secs[1].text == "Body line"
+}
+
+test "wikitext: parse_sections handles multiple heading levels" {
+    let text = "== A ==\ntext a\n=== B ===\ntext b\n==== C ====\ntext c\n===== D =====\ntext d\n====== E ======\ntext e"
+    let secs = parse_sections(text)
+    assert secs.len() == 5
+    assert secs[0].level == 2
+    assert secs[0].heading == "A"
+    assert secs[0].text == "text a"
+    assert secs[1].level == 3
+    assert secs[1].heading == "B"
+    assert secs[1].text == "text b"
+    assert secs[2].level == 4
+    assert secs[2].heading == "C"
+    assert secs[2].text == "text c"
+    assert secs[3].level == 5
+    assert secs[3].heading == "D"
+    assert secs[3].text == "text d"
+    assert secs[4].level == 6
+    assert secs[4].heading == "E"
+    assert secs[4].text == "text e"
+}
+
+test "wikitext: parse_sections omits the intro when the page starts with a heading" {
+    let secs = parse_sections("== A ==\nx")
+    assert secs.len() == 1
+    assert secs[0].level == 2
+    assert secs[0].heading == "A"
+    assert secs[0].text == "x"
+}
+
+test "wikitext: parse_sections treats a page without headings as intro" {
+    let secs = parse_sections("just text\nmore text")
+    assert secs.len() == 1
+    assert secs[0].level == 0
+    assert secs[0].heading == ""
+    assert secs[0].text == "just text\nmore text"
+}
+
+test "wikitext: parse_sections returns nothing for empty or whitespace-only text" {
+    assert parse_sections("").len() == 0
+    assert parse_sections("   \n\n").len() == 0
+}
+
+test "wikitext: parse_sections omits a whitespace-only intro" {
+    let secs = parse_sections("\n\n== A ==\nx")
+    assert secs.len() == 1
+    assert secs[0].heading == "A"
+    assert secs[0].text == "x"
+}
+
+test "wikitext: parse_sections rejects mismatched or out-of-range equals" {
+    let secs = parse_sections("== A ===\ntext")
+    assert secs.len() == 1
+    assert secs[0].level == 0
+    assert secs[0].heading == ""
+    assert secs[0].text == "== A ===\ntext"
+    let single = parse_sections("= A =\nbody")
+    assert single.len() == 1
+    assert single[0].level == 0
+    assert single[0].text == "= A =\nbody"
+    let seven = parse_sections("======= B =======\nbody")
+    assert seven.len() == 1
+    assert seven[0].level == 0
+    assert seven[0].text == "======= B =======\nbody"
+    let empty_heading = parse_sections("== ==\nbody")
+    assert empty_heading.len() == 1
+    assert empty_heading[0].level == 0
+    assert empty_heading[0].text == "== ==\nbody"
+}
+
+test "wikitext: parse_sections trims heading text" {
+    let secs = parse_sections("==  History of  things  ==\nbody")
+    assert secs.len() == 1
+    assert secs[0].level == 2
+    assert secs[0].heading == "History of  things"
+    assert secs[0].text == "body"
+    let tight = parse_sections("===Tight=== \nbody")
+    assert tight.len() == 1
+    assert tight[0].level == 3
+    assert tight[0].heading == "Tight"
+}
+
+test "wikitext: parse_sections allows empty section bodies" {
+    let secs = parse_sections("== A ==\n== B ==\nx")
+    assert secs.len() == 2
+    assert secs[0].heading == "A"
+    assert secs[0].text == ""
+    assert secs[1].heading == "B"
+    assert secs[1].text == "x"
+}
+
+test "wikitext: parse_sections preserves blank lines in section bodies" {
+    let secs = parse_sections("== A ==\nline1\n\nline3")
+    assert secs.len() == 1
+    assert secs[0].text == "line1\n\nline3"
+}
+
+test "wikitext: parse_sections handles trailing newlines without adding empty lines" {
+    let with_nl = parse_sections("Intro\n== A ==\nbody\n")
+    assert with_nl.len() == 2
+    assert with_nl[0].text == "Intro"
+    assert with_nl[1].text == "body"
+    let without_nl = parse_sections("Intro\n== A ==\nbody")
+    assert without_nl.len() == 2
+    assert without_nl[0].text == "Intro"
+    assert without_nl[1].text == "body"
+}
+
+test "wikitext: parse_sections handles CRLF line endings" {
+    let secs = parse_sections("Intro\r\n== A ==\r\nbody\r\n")
+    assert secs.len() == 2
+    assert secs[0].text == "Intro"
+    assert secs[1].heading == "A"
+    assert secs[1].text == "body"
+}
+
+test "wikitext: parse_sections does not treat heading-like text mid-line as a heading" {
+    let secs = parse_sections("== A ==\nsome == not == heading\n== B ==\ny")
+    assert secs.len() == 2
+    assert secs[0].heading == "A"
+    assert secs[0].text == "some == not == heading"
+    assert secs[1].heading == "B"
+    assert secs[1].text == "y"
+}
+
+test "wikitext: parse_sections handles a heading as the only line" {
+    let secs = parse_sections("== Only ==")
+    assert secs.len() == 1
+    assert secs[0].level == 2
+    assert secs[0].heading == "Only"
+    assert secs[0].text == ""
+}
+
+// ----- constructors -----
+
+test "wikitext: constructors create empty values" {
+    let link = Link.new()
+    assert link.target == ""
+    assert link.label == ""
+    let cat = Category.new()
+    assert cat.name == ""
+    assert cat.sortkey == ""
+    let tp = TemplateParam.new()
+    assert tp.name == ""
+    assert tp.value == ""
+    let tpl = Template.new()
+    assert tpl.name == ""
+    assert tpl.params.len() == 0
+    let param = Parameter.new()
+    assert param.name == ""
+    assert param.default == ""
+    let sec = Section.new()
+    assert sec.level == 0
+    assert sec.heading == ""
+    assert sec.text == ""
+}

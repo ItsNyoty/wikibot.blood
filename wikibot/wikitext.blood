@@ -1,0 +1,460 @@
+namespace wikibot.blood
+
+// A small, pure wikitext scanner.
+//
+// This is intentionally a lightweight scanner, not a full MediaWiki parser.
+// Known limitations (documented so callers know what to expect):
+// - Comments (`<!-- ... -->`), `<nowiki>`, `<pre>`, and `<ref>` are not
+//   understood; markup inside them is scanned like any other text.
+// - Links and categories are found with a simple `[[...]]` scan, so links
+//   inside templates are still reported by `parse_links` / `parse_categories`.
+// - Brace matching counts `{` and `}` characters, which handles nested
+//   templates and `{{{parameters}}}` correctly, but an unbalanced single
+//   brace in prose can confuse the nesting depth.
+// - `parse_templates` returns only top-level templates; nested templates are
+//   preserved verbatim in the enclosing parameter value.
+// - Unclosed `[[`, `{{{`, and `{{` constructs are ignored.
+
+/// A wiki link: `[[target]]` or `[[target|label]]`.
+@derive(std.Json, std.Eq)
+pub struct Link {
+    pub target: str,
+    pub label: str,
+}
+
+/// A category link: `[[Category:Name]]` or `[[Category:Name|SortKey]]`.
+@derive(std.Json, std.Eq)
+pub struct Category {
+    pub name: str,
+    pub sortkey: str,
+}
+
+/// One parameter of a template invocation.
+@derive(std.Json, std.Eq)
+pub struct TemplateParam {
+    pub name: str,
+    pub value: str,
+}
+
+/// A template invocation: `{{name|...}}`.
+@derive(std.Json, std.Eq)
+pub struct Template {
+    pub name: str,
+    pub params: Vec<TemplateParam>,
+}
+
+/// A parameter reference: `{{{name}}}` or `{{{name|default}}}`.
+@derive(std.Json, std.Eq)
+pub struct Parameter {
+    pub name: str,
+    pub default: str,
+}
+
+/// A section of a page: a heading and the body text beneath it.
+/// The introduction before the first heading has level 0 and an empty heading.
+@derive(std.Json, std.Eq)
+pub struct Section {
+    pub level: u64,
+    pub heading: str,
+    pub text: str,
+}
+
+/// Creates an empty `Link`.
+pub fn Link.new() -> Link {
+    Link { target: "", label: "" }
+}
+
+/// Creates an empty `Category`.
+pub fn Category.new() -> Category {
+    Category { name: "", sortkey: "" }
+}
+
+/// Creates an empty `TemplateParam`.
+pub fn TemplateParam.new() -> TemplateParam {
+    TemplateParam { name: "", value: "" }
+}
+
+/// Creates an empty `Template`.
+pub fn Template.new() -> Template {
+    Template { name: "", params: Vec.new<TemplateParam>() }
+}
+
+/// Creates an empty `Parameter`.
+pub fn Parameter.new() -> Parameter {
+    Parameter { name: "", default: "" }
+}
+
+/// Creates an empty `Section`.
+pub fn Section.new() -> Section {
+    Section { level: 0, heading: "", text: "" }
+}
+
+// ----- Internal helpers -----
+
+/// Finds the first `]]` at or after `from`, stopping at a newline or a new `[[`.
+fn wikitext_find_close(text: str, from: u64) -> Option<u64> {
+    let n = text.len()
+    let i: u64 = from
+    loop (i: u64 = i) {
+        if i + 1 >= n { break Option<u64>.None }
+        let b = text.byte(i)
+        if b == '\n' { break Option<u64>.None }
+        if b == '[' && text.byte(i + 1) == '[' { break Option<u64>.None }
+        if b == ']' && text.byte(i + 1) == ']' { break .Some(i) }
+        continue(i + 1)
+    }
+}
+
+/// Returns the trimmed inner text of every well-formed `[[...]]` in `text`.
+fn wikitext_link_contents(text: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let n = text.len()
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i + 1 >= n { break }
+        if text.byte(i) == '[' && text.byte(i + 1) == '[' {
+            let next: u64 = match wikitext_find_close(text, i + 2) {
+                .Some(end) => {
+                    out.push(text[i + 2..end].trim().clone())
+                    end + 2
+                },
+                .None => i + 1,
+            }
+            continue(next)
+        }
+        continue(i + 1)
+    }
+    out
+}
+
+/// Splits `s` at its first `|`, trimming both sides. Returns `(s.trim(), "")`
+/// when there is no pipe.
+fn wikitext_split_pipe(s: str) -> (str, str) {
+    let n = s.len()
+    for k in 0..n {
+        if s.byte(k) == '|' {
+            let before = s[0..k].trim().clone()
+            let after = s[k + 1..n].trim().clone()
+            return (before, after)
+        }
+    }
+    (s.trim().clone(), "")
+}
+
+/// Returns the index of the first `delim` at or after `from` that is not inside
+/// `{{...}}`, `{{{...}}}`, or `[[...]]`.
+fn wikitext_top_index_from(s: str, from: u64, delim: u8) -> Option<u64> {
+    let n = s.len()
+    let i: u64 = from
+    let brace: u64 = 0
+    let bracket: u64 = 0
+    loop (i: u64 = i, brace: u64 = brace, bracket: u64 = bracket) {
+        if i >= n { break Option<u64>.None }
+        let b = s.byte(i)
+        if b == '{' {
+            continue(i + 1, brace + 1, bracket)
+        }
+        if b == '}' {
+            let nb = if brace > 0 { brace - 1 } else { 0 }
+            continue(i + 1, nb, bracket)
+        }
+        if b == '[' && i + 1 < n && s.byte(i + 1) == '[' {
+            continue(i + 2, brace, bracket + 1)
+        }
+        if b == ']' && i + 1 < n && s.byte(i + 1) == ']' {
+            let nb = if bracket > 0 { bracket - 1 } else { 0 }
+            continue(i + 2, brace, nb)
+        }
+        if brace == 0 && bracket == 0 && b == delim {
+            break .Some(i)
+        }
+        continue(i + 1, brace, bracket)
+    }
+}
+
+/// Splits `s` on every top-level occurrence of `delim`, trimming each part.
+fn wikitext_split_top(s: str, delim: u8) -> Vec<str> {
+    let out = Vec.new<str>()
+    let n = s.len()
+    let pos: u64 = 0
+    loop (pos: u64 = pos) {
+        if pos > n { break }
+        let next: u64 = match wikitext_top_index_from(s, pos, delim) {
+            .Some(idx) => {
+                out.push(s[pos..idx].trim().clone())
+                idx + 1
+            },
+            .None => {
+                out.push(s[pos..n].trim().clone())
+                n + 1
+            },
+        }
+        continue(next)
+    }
+    out
+}
+
+/// Finds the end of a template whose opening `{{` starts at `start`.
+/// Returns the index of the first `}` of its closing `}}`, or `None`.
+fn wikitext_find_template_end(text: str, start: u64) -> Option<u64> {
+    let n = text.len()
+    let i: u64 = start + 2
+    let depth: u64 = 2
+    loop (i: u64 = i, depth: u64 = depth) {
+        if i >= n { break Option<u64>.None }
+        let b = text.byte(i)
+        if b == '{' {
+            continue(i + 1, depth + 1)
+        }
+        if b == '}' {
+            if depth == 1 {
+                break .Some(i - 1)
+            }
+            continue(i + 1, depth - 1)
+        }
+        continue(i + 1, depth)
+    }
+}
+
+/// Finds the end of a parameter whose opening `{{{` ends just before `from`.
+/// Returns the index of the first `}` of its closing `}}}`, or `None`.
+fn wikitext_find_triple_end(text: str, from: u64) -> Option<u64> {
+    let n = text.len()
+    let i: u64 = from
+    let depth: u64 = 3
+    loop (i: u64 = i, depth: u64 = depth) {
+        if i >= n { break Option<u64>.None }
+        let b = text.byte(i)
+        if b == '{' {
+            continue(i + 1, depth + 1)
+        }
+        if b == '}' {
+            if depth == 1 {
+                break .Some(i - 2)
+            }
+            continue(i + 1, depth - 1)
+        }
+        continue(i + 1, depth)
+    }
+}
+
+/// Builds a `Template` from the text between its outer `{{` and `}}`.
+fn wikitext_template_of(inner: str) -> Template {
+    let parts = wikitext_split_top(inner, '|')
+    let name = match parts.get_cloned(0) {
+        .Some(p) => p.trim().clone(),
+        .None => "",
+    }
+    let params = Vec.new<TemplateParam>()
+    let positional: u64 = 0
+    let i: u64 = 1
+    loop (i: u64 = i) {
+        if i >= parts.len() { break }
+        let seg = match parts.get_cloned(i) {
+            .Some(s) => s,
+            .None => "",
+        }
+        match wikitext_top_index_from(seg, 0, '=') {
+            .Some(eq) => {
+                let pname = seg[0..eq].trim().clone()
+                let pval = seg[eq + 1..seg.len()].trim().clone()
+                params.push(TemplateParam { name: pname, value: pval })
+            },
+            .None => {
+                positional += 1
+                params.push(TemplateParam { name: "${positional}", value: seg.trim().clone() })
+            },
+        }
+        continue(i + 1)
+    }
+    Template { name: name, params: params }
+}
+
+/// Parses a heading line into `(level, heading)` when it is a valid heading.
+/// A heading needs 2 to 6 `=` on both sides, matching counts, and non-empty text.
+fn wikitext_heading_of(line: str) -> Option<(u64, str)> {
+    let t = line.trim()
+    let n = t.len()
+    let lead: u64 = loop (lead: u64 = 0) {
+        if lead >= n || t.byte(lead) != '=' { break lead }
+        continue(lead + 1)
+    }
+    let trail: u64 = loop (trail: u64 = 0) {
+        if trail >= n || t.byte(n - 1 - trail) != '=' { break trail }
+        continue(trail + 1)
+    }
+    if lead != trail { return .None }
+    if lead < 2 || lead > 6 { return .None }
+    if lead + trail >= n { return .None }
+    let inner = t[lead..n - trail].trim()
+    if inner.is_empty() { return .None }
+    .Some((lead, inner.clone()))
+}
+
+// ----- Public scanners -----
+
+/// Parses wiki links (`[[Target]]` and `[[Target|Label]]`).
+///
+/// Labels default to the target when omitted or empty. Category, File, and
+/// Image links are skipped (namespace prefix matched case-insensitively).
+pub fn parse_links(text: str) -> Vec<Link> {
+    let out = Vec.new<Link>()
+    let contents = wikitext_link_contents(text)
+    for inner in contents {
+        let (target, label) = wikitext_split_pipe(inner)
+        let lower = std.text.ascii_lower_str(target)
+        let skip = lower.starts_with("category:")
+            || lower.starts_with("file:")
+            || lower.starts_with("image:")
+        if !skip && !target.is_empty() {
+            let lab = if label.is_empty() { target.clone() } else { label.clone() }
+            out.push(Link { target: target.clone(), label: lab })
+        }
+    }
+    out
+}
+
+/// Parses category links (`[[Category:Name]]` and `[[Category:Name|SortKey]]`).
+///
+/// The `Category:` prefix is matched case-insensitively. The sort key is empty
+/// when no `|` is present.
+pub fn parse_categories(text: str) -> Vec<Category> {
+    let out = Vec.new<Category>()
+    let contents = wikitext_link_contents(text)
+    for inner in contents {
+        let lower = std.text.ascii_lower_str(inner)
+        if lower.starts_with("category:") {
+            let rest = inner[9..].trim()
+            let (name, sortkey) = wikitext_split_pipe(rest)
+            if !name.is_empty() {
+                out.push(Category { name: name.clone(), sortkey: sortkey.clone() })
+            }
+        }
+    }
+    out
+}
+
+/// Parses parameter references (`{{{name}}}` and `{{{name|default}}}`).
+///
+/// The default is empty when no `|` is present. Template braces (`{{...}}`)
+/// are not mistaken for parameter braces.
+pub fn parse_parameters(text: str) -> Vec<Parameter> {
+    let out = Vec.new<Parameter>()
+    let n = text.len()
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i + 2 >= n { break }
+        if text.byte(i) == '{' && text.byte(i + 1) == '{' && text.byte(i + 2) == '{' {
+            let next: u64 = match wikitext_find_triple_end(text, i + 3) {
+                .Some(end) => {
+                    let inner = text[i + 3..end]
+                    let (pname, pdefault) = match wikitext_top_index_from(inner, 0, '|') {
+                        .Some(bar) => (
+                            inner[0..bar].trim().clone(),
+                            inner[bar + 1..inner.len()].trim().clone(),
+                        ),
+                        .None => (inner.trim().clone(), ""),
+                    }
+                    if !pname.is_empty() {
+                        out.push(Parameter { name: pname.clone(), default: pdefault.clone() })
+                    }
+                    end + 3
+                },
+                .None => i + 1,
+            }
+            continue(next)
+        }
+        continue(i + 1)
+    }
+    out
+}
+
+/// Parses top-level template invocations (`{{name|...}}`).
+///
+/// Parameters are split on top-level `|` only (pipes inside nested templates
+/// or `[[links]]` are preserved). A parameter with a top-level `=` is named;
+/// otherwise it is positional and numbered `"1"`, `"2"`, ... in order.
+/// Nested templates stay verbatim inside the enclosing parameter value.
+pub fn parse_templates(text: str) -> Vec<Template> {
+    let out = Vec.new<Template>()
+    let n = text.len()
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i + 1 >= n { break }
+        if text.byte(i) == '{' && text.byte(i + 1) == '{' {
+            if i + 2 < n && text.byte(i + 2) == '{' {
+                let next: u64 = match wikitext_find_triple_end(text, i + 3) {
+                    .Some(end) => end + 3,
+                    .None => i + 1,
+                }
+                continue(next)
+            }
+            let next: u64 = match wikitext_find_template_end(text, i) {
+                .Some(end) => {
+                    out.push(wikitext_template_of(text[i + 2..end]))
+                    end + 2
+                },
+                .None => i + 1,
+            }
+            continue(next)
+        }
+        continue(i + 1)
+    }
+    out
+}
+
+/// Parses the page into sections by MediaWiki-style headings.
+///
+/// A heading is a line with 2 to 6 `=` on each side with matching counts.
+/// The introduction before the first heading becomes a level-0 section with an
+/// empty heading, included only when its text is non-empty after trimming.
+/// Each section's `text` is its body lines joined with `"\n"`; heading lines
+/// are not part of the body.
+pub fn parse_sections(text: str) -> Vec<Section> {
+    let out = Vec.new<Section>()
+    let lines = text.lines()
+    let intro_text = ""
+    let intro_has = false
+    let body_text = ""
+    let body_has = false
+    let seen_heading = false
+    let level: u64 = 0
+    let heading = ""
+    for line in lines {
+        match wikitext_heading_of(line) {
+            .Some((lvl, h)) => {
+                if seen_heading {
+                    out.push(Section { level: level, heading: heading.clone(), text: body_text.clone() })
+                } else {
+                    if !intro_text.trim().is_empty() {
+                        out.push(Section { level: 0, heading: "", text: intro_text.clone() })
+                    }
+                    seen_heading = true
+                }
+                body_text = ""
+                body_has = false
+                level = lvl
+                heading = h
+            },
+            .None => {
+                if seen_heading {
+                    if body_has { body_text.push("\n") }
+                    body_text.push(line)
+                    body_has = true
+                } else {
+                    if intro_has { intro_text.push("\n") }
+                    intro_text.push(line)
+                    intro_has = true
+                }
+            },
+        }
+    }
+    if seen_heading {
+        out.push(Section { level: level, heading: heading.clone(), text: body_text.clone() })
+    } else {
+        if !intro_text.trim().is_empty() {
+            out.push(Section { level: 0, heading: "", text: intro_text.clone() })
+        }
+    }
+    out
+}

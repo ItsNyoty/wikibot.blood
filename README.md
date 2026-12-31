@@ -42,6 +42,10 @@ Pywikibot is powerful but has a steep learning curve: you juggle `Site`, `Page`,
 | Patrol a revision / purge a page | `wikibot.blood.patrol_page(revid)`, `wikibot.blood.purge_page(title)` |
 | Look up, block or unblock a user | `wikibot.blood.user_details(name)`, `wikibot.blood.block_user(...)`, `wikibot.blood.unblock_user(...)` |
 | Manage your watchlist | `wikibot.blood.watch_page(title)`, `wikibot.blood.unwatch_page(title)`, `wikibot.blood.watchlist(limit)` |
+| Parse links, categories, templates, parameters, sections | `wikibot.blood.parse_links(text)`, `parse_categories(text)`, `parse_templates(text)`, `parse_parameters(text)`, `parse_sections(text)` |
+| Extract or replace a section | `wikibot.blood.extract_section(text, heading)`, `wikibot.blood.replace_section(text, heading, new_body)` |
+| Substitute template parameters | `wikibot.blood.substitute(text, params)` |
+| Apply cosmetic changes or diff lines | `wikibot.blood.cosmetic_changes(text)`, `wikibot.blood.line_diff(old_text, new_text)` |
 | Test without a wiki | `provide { wikibot.blood.Wiki.Fake }` + a canned response |
 
 Every action declares `needs { wikibot.blood.Wiki }`, so your production code provides `Wiki.Live` (real HTTP) and your tests provide `Wiki.Fake` (canned responses). No token juggling just to read a page.
@@ -72,7 +76,7 @@ Package {
     deps: [
         Dep {
             name: "wikibot.blood"
-            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.5.0", path: "wikibot" }
+            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.6.0", path: "wikibot" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
@@ -100,7 +104,7 @@ blood run
 WIKI_API_BASE="https://commons.wikimedia.org/w/api.php" blood run
 ```
 
-`Wiki.Live` sends `User-Agent: wikibot.blood/0.4.0 (https://github.com/ItsNyoty/wikibot.blood)`. Wikimedia's User-Agent policy asks for a name, a version and a contact, so before editing on a real wiki set `WIKI_USER_AGENT` to identify your own bot:
+`Wiki.Live` sends `User-Agent: wikibot.blood/0.6.0 (https://github.com/ItsNyoty/wikibot.blood)`. Wikimedia's User-Agent policy asks for a name, a version and a contact, so before editing on a real wiki set `WIKI_USER_AGENT` to identify your own bot:
 
 ```sh
 WIKI_USER_AGENT="mybot/1.0 (https://example.org/mybot; me@example.org)" blood run
@@ -615,6 +619,72 @@ let unwatched = wikibot.blood.unwatch_page("Main Page") ?
 let pages = wikibot.blood.watchlist(50) ?
 ```
 
+## Wikitext toolkit (v0.6)
+
+v0.6 adds pure wikitext parsing and string helpers in `wikitext.blood` and `wikitext_ops.blood`. They are plain deterministic functions over strings: **no `Wiki` service, no network, no `needs`/`fails`**. Use them on text you already fetched with `page_content`, or on any wikitext string in tests.
+
+### Parsing (`wikitext.blood`)
+
+| You want to... | Write | Returns |
+|---|---|---|
+| Parse wiki links | `wikibot.blood.parse_links(text)` | `Vec<Link>` (`target`, `label`); skips `Category:` / `File:` / `Image:` targets |
+| Parse category links | `wikibot.blood.parse_categories(text)` | `Vec<Category>` (`name`, `sortkey`) |
+| Parse parameter references | `wikibot.blood.parse_parameters(text)` | `Vec<Parameter>` (`name`, `default`) |
+| Parse template invocations | `wikibot.blood.parse_templates(text)` | `Vec<Template>` (`name`, `params: Vec<TemplateParam>`) |
+| Parse sections | `wikibot.blood.parse_sections(text)` | `Vec<Section>` (`level`, `heading`, `text`) |
+
+- `parse_links(text)` returns `Link { target, label }` for every well-formed `[[Target]]` / `[[Target|Label]]`; the label defaults to the target when omitted. `Category:`, `File:` and `Image:` prefixes are matched case-insensitively and skipped.
+- `parse_categories(text)` returns `Category { name, sortkey }` for `[[Category:Name]]` / `[[Category:Name|SortKey]]`; `sortkey` is `""` when there is no pipe.
+- `parse_parameters(text)` returns `Parameter { name, default }` for `{{{name}}}` / `{{{name|default}}}`; `default` is `""` when there is no pipe. Double-brace templates are not mistaken for parameter braces.
+- `parse_templates(text)` returns top-level templates only. Parameters are split on top-level `|` (pipes inside nested templates or `[[links]]` are preserved): positional parameters are numbered `"1"`, `"2"`, … and named parameters keep their `k=v` name and value. Nested templates stay verbatim inside the enclosing parameter value.
+- `parse_sections(text)` splits on MediaWiki-style headings (2 to 6 `=` on each side, matching counts, non-empty trimmed text). Each `Section` holds `level`, `heading` and the body lines joined with `"\n"` (heading lines are not part of `text`). The introduction before the first heading becomes a level-0 section with an empty heading, included only when non-empty.
+
+```rust
+let text = "Intro\n== History ==\nBorn in [[Paris|the capital]].\n{{Infobox|name=Blood|1|nested={{X|y}}}}\n[[Category:Cities|Paris]]\n[[File:Example.png]]\n{{{author|anon}}}"
+
+let links = wikibot.blood.parse_links(text)        // [{ target: "Paris", label: "the capital" }]
+let cats = wikibot.blood.parse_categories(text)    // [{ name: "Cities", sortkey: "Paris" }]
+let templates = wikibot.blood.parse_templates(text)
+// [{ name: "Infobox", params: [{ name: "name", value: "Blood" }, { name: "1", value: "nested={{X|y}}" }] }]
+let params = wikibot.blood.parse_parameters(text)  // [{ name: "author", default: "anon" }]
+let sections = wikibot.blood.parse_sections(text)  // intro (level 0) + "History" (level 2)
+```
+
+**Limitations:** this is a simple scanner, not a full MediaWiki parser. Comments (`<!-- ... -->`), `<nowiki>`, `<pre>` and `<ref>` are not understood (markup inside them is scanned like any other text); links inside templates are still reported by `parse_links` / `parse_categories`; unbalanced single braces in prose can confuse brace nesting; unclosed `[[`, `{{{` and `{{` constructs are ignored.
+
+### Section operations, substitution, cosmetics and diff (`wikitext_ops.blood`)
+
+| You want to... | Write | Returns |
+|---|---|---|
+| Extract a section body | `wikibot.blood.extract_section(text, heading)` | `Option<str>` |
+| Replace (or append) a section | `wikibot.blood.replace_section(text, heading, new_body)` | `str` |
+| Substitute template parameters | `wikibot.blood.substitute(text, params)` | `str` |
+| Apply cosmetic normalization | `wikibot.blood.cosmetic_changes(text)` | `str` |
+| Compute a line-level diff | `wikibot.blood.line_diff(old_text, new_text)` | `Vec<DiffLine>` (`kind`, `text`) |
+
+- `extract_section(text, heading)` returns the body of the first heading whose trimmed title equals the trimmed `heading`: the lines after the heading up to the next heading of the same or higher level (smaller or equal `=` count) or end of text, joined with `"\n"` (one trailing empty body line is dropped). Returns `.None` when no heading matches.
+- `replace_section(text, heading, new_body)` replaces the existing section's body with `new_body`, preserving the heading line (its formatting is kept) and everything before and after it. When the heading does not exist, the text is made to end with a newline and `\n== <heading> ==\n\n<new_body>\n` is appended.
+- `substitute(text, params)` replaces every `{{{name}}}` / `{{{name|default}}}` placeholder in one left-to-right pass. Keys are compared trimmed; the first matching key wins; a missing parameter with a non-empty default gets the default; unknown parameters without a default are left as-is. Inserted values are not rescanned, and `{{...}}` templates are untouched.
+- `cosmetic_changes(text)` trims trailing spaces/tabs from every line, rewrites heading lines to `== Title ==` spacing (level preserved, e.g. `==Title==` → `== Title ==`), collapses runs of 3+ newlines to 2 (one blank line), and ends with exactly one trailing newline (empty or whitespace-only input becomes `""`).
+- `line_diff(old_text, new_text)` computes an LCS-based (O(m·n)) line diff, ignoring a trailing newline on either input. Each `DiffLine` has `kind` (`"same"`, `"del"` or `"add"`) and `text` (the line without its newline); on a replacement the deletion is emitted before the addition.
+
+```rust
+let page = "== History ==\nOld body\n\n== See also ==\n* [[A]]\n"
+let body = wikibot.blood.extract_section(page, "History") ?? ""   // "Old body"
+let updated = wikibot.blood.replace_section(page, "History", "New body\n")
+let added = wikibot.blood.replace_section(page, "Notes", "A note\n")
+// append when absent: "== Notes ==\n\nA note\n" section added at the end
+
+let filled = wikibot.blood.substitute("Hello {{{name|world}}}!", [("name", "Blood")])  // "Hello Blood!"
+let kept = wikibot.blood.substitute("{{{unknown}}}", [("name", "Blood")])               // "{{{unknown}}}"
+
+let clean = wikibot.blood.cosmetic_changes("==Title==  \n\n\n\ntext  \n\n")
+// "== Title ==\n\ntext\n"
+
+let diff = wikibot.blood.line_diff("a\nb\n", "a\nc\n")
+// [same "a", del "b", add "c"]
+```
+
 ## API shapes: title-string helpers
 
 The canonical API is a set of plain functions that take a **title string**: `page_content("Title")`, `page_info("Title")`, `page_revisions("Title", 10)`, `edit_page("Title", ...)`, and so on. There is no first-class `Page` object with methods; the `Page` struct is just a data model you can pass around or decode. This keeps every call explicit and easy to test with `Wiki.Fake`.
@@ -679,9 +749,9 @@ layer Wiki.MyFake: wikibot.blood.Wiki {
 }
 ```
 
-Then `provide { wikibot.blood.Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes — `Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`. The v0.4 tests add `Wiki.TokensFake` / `Wiki.TokensAnonFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthNoUserinfoFake` / `Wiki.AuthEmptyQueryFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), the pure OAuth tests in `oauth_tests.blood`, and `service_tests.blood` covering the default `Wiki.Fake` fixtures (`user_info`, `token("patrol"|"watch"|"rollback")`, unknown token types, `login_token`, `edit_token`). The v0.5 tests add `Wiki.PageActionFake` / `Wiki.PageActionMoveCheckFake` (`page_actions_tests.blood`), `Wiki.UsersFake` / `Wiki.UsersStaleTokenFake` (`users_tests.blood`) and `Wiki.WatchFake` (`watchlist_tests.blood`).
+Then `provide { wikibot.blood.Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes — `Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`. The v0.4 tests add `Wiki.TokensFake` / `Wiki.TokensAnonFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthNoUserinfoFake` / `Wiki.AuthEmptyQueryFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), the pure OAuth tests in `oauth_tests.blood`, and `service_tests.blood` covering the default `Wiki.Fake` fixtures (`user_info`, `token("patrol"|"watch"|"rollback")`, unknown token types, `login_token`, `edit_token`). The v0.5 tests add `Wiki.PageActionFake` / `Wiki.PageActionMoveCheckFake` (`page_actions_tests.blood`), `Wiki.UsersFake` / `Wiki.UsersStaleTokenFake` (`users_tests.blood`) and `Wiki.WatchFake` (`watchlist_tests.blood`). The v0.6 tests are pure string tests: `wikitext_tests.blood` (52 tests for parsing links, categories, parameters, templates and sections) and `wikitext_ops_tests.blood` (44 tests for section extract/replace, substitution, cosmetic changes and line diff).
 
-At v0.5 the suite picks 161 tests under `blood test --engine vm`: all 161 pass. (The earlier two VM `page_content` failures were a malformed fake fixture and were fixed.)
+At v0.6 the suite picks 257 tests under `blood test --engine vm`: all 257 pass. (The earlier two VM `page_content` failures were a malformed fake fixture and were fixed.)
 
 ## Models
 
@@ -710,8 +780,15 @@ At v0.5 the suite picks 161 tests under `blood test --engine vm`: all 161 pass. 
 | `wikibot.blood.NewPage` | `pageid`, `ns`, `title`, `revid`, `user`, `timestamp`, `comment`, `size` |
 | `wikibot.blood.LogEvent` | `logid`, `ns`, `title`, `pageid`, `logtype`, `logaction`, `user`, `timestamp`, `comment` |
 | `wikibot.blood.Contribution` | `revid`, `parentid`, `user`, `timestamp`, `comment`, `ns`, `title`, `pageid`, `size` |
+| `wikibot.blood.Link` | `target`, `label` (from `parse_links`; has `Link.new()`) |
+| `wikibot.blood.Category` | `name`, `sortkey` (from `parse_categories`; has `Category.new()`) |
+| `wikibot.blood.TemplateParam` | `name`, `value` (one parameter of a `Template`; has `TemplateParam.new()`) |
+| `wikibot.blood.Template` | `name`, `params: Vec<TemplateParam>` (from `parse_templates`; has `Template.new()`) |
+| `wikibot.blood.Parameter` | `name`, `default` (from `parse_parameters`; has `Parameter.new()`) |
+| `wikibot.blood.Section` | `level`, `heading`, `text` (from `parse_sections`; intro is level 0 with empty heading; has `Section.new()`) |
+| `wikibot.blood.DiffLine` | `kind` (`"same"`, `"del"`, or `"add"`), `text` (from `line_diff`; derives `std.Json`, `std.Eq`) |
 
-The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. `UserInfo` (v0.4) also derives `std.Json` and `std.Eq` and has `wikibot.blood.UserInfo.new()`; `OAuth1Credentials` derives `std.Eq` and is built as a struct literal. So you can decode API responses yourself with `std.json.decode`.
+The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. `UserInfo` (v0.4) also derives `std.Json` and `std.Eq` and has `wikibot.blood.UserInfo.new()`; `OAuth1Credentials` derives `std.Eq` and is built as a struct literal. The v0.6 wikitext models (`Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`, `DiffLine`) are pure data structs that all derive `std.Json` and `std.Eq`; the six scanner models in `wikitext.blood` each have a `.new()` constructor (e.g. `wikibot.blood.Section.new()`), while `DiffLine` has no `.new()`. So you can decode API responses yourself with `std.json.decode`.
 
 ## Errors
 

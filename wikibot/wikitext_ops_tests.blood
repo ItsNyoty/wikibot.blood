@@ -1,0 +1,305 @@
+namespace wikibot.blood
+
+// Tests for wikitext_ops.blood: section extraction/replacement, parameter
+// substitution, cosmetic normalization and LCS line diffs.
+
+/// Sample article with nested headings used by the section tests.
+priv fn wto_article() -> str {
+    "Intro line.\n\n== History ==\nFounded in 1900.\n\n=== Early years ===\nEarly detail.\n\n== Legacy ==\nLegacy text.\n"
+}
+
+/// Fresh substitution parameters for each test call.
+priv fn wto_params() -> Vec<(str, str)> {
+    let params: Vec<(str, str)> = [
+        ("name", "Alice"),
+        (" year ", "1900"),
+        ("empty", ""),
+    ]
+    params
+}
+
+/// Joins the `kind` fields of a diff with commas, for compact assertions.
+priv fn wto_kinds(lines: Vec<DiffLine>) -> str {
+    let out: str = ""
+    for i in 0..lines.len() {
+        if i > 0 { out.push(",") }
+        out.push(lines[i].kind)
+    }
+    out
+}
+
+/// Joins the `text` fields of a diff with `|`, for compact assertions.
+priv fn wto_texts(lines: Vec<DiffLine>) -> str {
+    let out: str = ""
+    for i in 0..lines.len() {
+        if i > 0 { out.push("|") }
+        out.push(lines[i].text)
+    }
+    out
+}
+
+// ----- extract_section -----
+
+test "wikitextops: extract_section returns section body" {
+    assert extract_section(wto_article(), "History") == .Some("Founded in 1900.\n\n=== Early years ===\nEarly detail.")
+}
+
+test "wikitextops: extract_section includes lower-level subsections" {
+    assert extract_section(wto_article(), "Early years") == .Some("Early detail.")
+}
+
+test "wikitextops: extract_section stops at next same-level heading" {
+    assert extract_section(wto_article(), "Legacy") == .Some("Legacy text.")
+}
+
+test "wikitextops: extract_section matches heading text ignoring spacing" {
+    let text = "preamble\n==History==\nOld body\n== Other ==\n"
+    assert extract_section(text, " History ") == .Some("Old body")
+    assert extract_section(text, "History") == .Some("Old body")
+    assert extract_section(text, "Other") == .Some("")
+}
+
+test "wikitextops: extract_section returns None for missing heading" {
+    assert extract_section(wto_article(), "Missing").is_none()
+    assert extract_section(wto_article(), "").is_none()
+}
+
+test "wikitextops: extract_section keeps leading blank line and drops one trailing newline" {
+    let text = "== A ==\n\nfirst\nsecond\n== B ==\n"
+    // Body lines are "", "first", "second" joined with "\n".
+    assert extract_section(text, "A") == .Some("\nfirst\nsecond")
+}
+
+test "wikitextops: extract_section keeps extra trailing blank line" {
+    let text = "== A ==\nfirst\n\n\n== B ==\n"
+    // Body lines are "first", "", ""; join gives "first\n\n" and removing one
+    // trailing "\n" leaves "first\n".
+    assert extract_section(text, "A") == .Some("first\n")
+}
+
+test "wikitextops: extract_section at EOF with and without final newline" {
+    let no_nl = "== A ==\nline one\nline two"
+    let with_nl = "== A ==\nline one\nline two\n"
+    assert extract_section(no_nl, "A") == .Some("line one\nline two")
+    assert extract_section(with_nl, "A") == .Some("line one\nline two")
+}
+
+test "wikitextops: extract_section ignores invalid heading forms" {
+    let text = "= One =\nfoo\n======= Seven =======\nbar\n==Mismatch===\nbaz\n"
+    assert extract_section(text, "One").is_none()
+    assert extract_section(text, "Seven").is_none()
+    // `==Mismatch===` has 3 trailing equals, so it is not a balanced heading.
+    assert extract_section(text, "Mismatch").is_none()
+}
+
+// ----- replace_section -----
+
+test "wikitextops: replace_section replaces existing section and keeps rest" {
+    let got = replace_section(wto_article(), "History", "New history.")
+    let expected = "Intro line.\n\n== History ==\nNew history.\n== Legacy ==\nLegacy text.\n"
+    assert got == expected
+}
+
+test "wikitextops: replace_section on subsection keeps siblings" {
+    let got = replace_section(wto_article(), "Early years", "New early.")
+    let expected = "Intro line.\n\n== History ==\nFounded in 1900.\n\n=== Early years ===\nNew early.\n== Legacy ==\nLegacy text.\n"
+    assert got == expected
+}
+
+test "wikitextops: replace_section on final section at EOF" {
+    let got = replace_section(wto_article(), "Legacy", "New legacy.")
+    let expected = "Intro line.\n\n== History ==\nFounded in 1900.\n\n=== Early years ===\nEarly detail.\n\n== Legacy ==\nNew legacy.\n"
+    assert got == expected
+}
+
+test "wikitextops: replace_section handles heading without spaces" {
+    let text = "==History==\nold\n==Next==\nx\n"
+    let got = replace_section(text, "History", "new")
+    assert got == "==History==\nnew\n==Next==\nx\n"
+}
+
+test "wikitextops: replace_section appends missing section when text ends with newline" {
+    let got = replace_section(wto_article(), "Trivia", "Some trivia.")
+    let expected = "Intro line.\n\n== History ==\nFounded in 1900.\n\n=== Early years ===\nEarly detail.\n\n== Legacy ==\nLegacy text.\n\n== Trivia ==\n\nSome trivia.\n"
+    assert got == expected
+}
+
+test "wikitextops: replace_section appends missing section when text lacks newline" {
+    let got = replace_section("Hello", "Trivia", "Some trivia.")
+    assert got == "Hello\n\n== Trivia ==\n\nSome trivia.\n"
+}
+
+test "wikitextops: replace_section appends with trimmed heading name" {
+    let got = replace_section("Hello\n", " Trivia ", "Body")
+    assert got == "Hello\n\n== Trivia ==\n\nBody\n"
+}
+
+test "wikitextops: replace_section appends to empty text" {
+    let got = replace_section("", "History", "Body")
+    assert got == "\n\n== History ==\n\nBody\n"
+}
+
+test "wikitextops: replace_section round-trips through extract_section" {
+    let updated = replace_section(wto_article(), "History", "Fresh body.")
+    assert extract_section(updated, "History") == .Some("Fresh body.")
+    let appended = replace_section(updated, "New section", "Added body.")
+    // Appended headings have a blank line after the heading, and extraction
+    // preserves leading blank lines.
+    assert extract_section(appended, "New section") == .Some("\nAdded body.")
+}
+
+// ----- substitute -----
+
+test "wikitextops: substitute replaces known parameter" {
+    assert substitute("Hello {{{name}}}!", wto_params()) == "Hello Alice!"
+}
+
+test "wikitextops: substitute trims inner name and param keys" {
+    assert substitute("{{{ name }}} in {{{year}}}", wto_params()) == "Alice in 1900"
+}
+
+test "wikitextops: substitute uses default when parameter missing" {
+    assert substitute("Hi {{{who|world}}}!", wto_params()) == "Hi world!"
+}
+
+test "wikitextops: substitute prefers parameter over default" {
+    assert substitute("{{{name|fallback}}}", wto_params()) == "Alice"
+}
+
+test "wikitextops: substitute leaves unknown placeholder and empty default unchanged" {
+    assert substitute("{{{missing}}}", wto_params()) == "{{{missing}}}"
+    assert substitute("{{{missing|}}}", wto_params()) == "{{{missing|}}}"
+}
+
+test "wikitextops: substitute does not touch double-brace templates" {
+    assert substitute("{{name}} stays, {{name|{{{name}}}}} becomes template with value", wto_params()) == "{{name}} stays, {{name|Alice}} becomes template with value"
+}
+
+test "wikitextops: substitute replaces multiple placeholders and does not rescan values" {
+    let params: Vec<(str, str)> = [
+        ("a", "A"),
+        ("b", "B"),
+        ("x", "{{{a}}}"),
+    ]
+    assert substitute("{{{a}}}-{{{b}}}-{{{x}}}", params) == "A-B-{{{a}}}"
+}
+
+test "wikitextops: substitute keeps unclosed placeholder" {
+    assert substitute("before {{{oops", wto_params()) == "before {{{oops"
+    assert substitute("{{{}}}", wto_params()) == "{{{}}}"
+}
+
+// ----- cosmetic_changes -----
+
+test "wikitextops: cosmetic_changes applies all rules together" {
+    let input = "==History==  \nSome text \t \n\n\n\n===  Early  ===\nMore\t\n"
+    let expected = "== History ==\nSome text\n\n=== Early ===\nMore\n"
+    assert cosmetic_changes(input) == expected
+}
+
+test "wikitextops: cosmetic_changes normalizes heading spacing and keeps level" {
+    assert cosmetic_changes("==Title==") == "== Title ==\n"
+    assert cosmetic_changes("==  Title  ==") == "== Title ==\n"
+    assert cosmetic_changes("======Deep======") == "====== Deep ======\n"
+    assert cosmetic_changes("  === Indented ===  \n") == "=== Indented ===\n"
+}
+
+test "wikitextops: cosmetic_changes leaves invalid headings alone" {
+    assert cosmetic_changes("=Single=\n") == "=Single=\n"
+    assert cosmetic_changes("==Mismatch===\n") == "==Mismatch===\n"
+    assert cosmetic_changes("=======Seven=======\n") == "=======Seven=======\n"
+}
+
+test "wikitextops: cosmetic_changes trims trailing spaces and tabs only" {
+    assert cosmetic_changes("a  \nb\t\n  c  ") == "a\nb\n  c\n"
+}
+
+test "wikitextops: cosmetic_changes collapses three or more newlines to two" {
+    assert cosmetic_changes("a\n\n\nb\n") == "a\n\nb\n"
+    assert cosmetic_changes("a\n\n\n\n\nb\n") == "a\n\nb\n"
+    assert cosmetic_changes("a\n\nb\n") == "a\n\nb\n"
+}
+
+test "wikitextops: cosmetic_changes ensures exactly one trailing newline" {
+    assert cosmetic_changes("text") == "text\n"
+    assert cosmetic_changes("text\n\n\n") == "text\n"
+    assert cosmetic_changes("text\n\n") == "text\n"
+}
+
+test "wikitextops: cosmetic_changes handles empty and blank input" {
+    assert cosmetic_changes("") == ""
+    assert cosmetic_changes("   \n\t\n") == ""
+    assert cosmetic_changes("\n\n") == ""
+}
+
+test "wikitextops: cosmetic_changes is idempotent" {
+    let input = "==History==  \n\n\n\nSome text  \n===Sub===\n"
+    let once = cosmetic_changes(input)
+    assert cosmetic_changes(once) == once
+}
+
+// ----- line_diff -----
+
+test "wikitextops: line_diff identical texts are all same" {
+    let d = line_diff("a\nb\nc\n", "a\nb\nc\n")
+    assert wto_kinds(d) == "same,same,same"
+    assert wto_texts(d) == "a|b|c"
+    assert line_diff("a\nb", "a\nb\n") == line_diff("a\nb\n", "a\nb")
+    assert wto_kinds(line_diff("a\nb", "a\nb\n")) == "same,same"
+}
+
+test "wikitextops: line_diff deletion" {
+    let d = line_diff("a\nb\nc\n", "a\nc\n")
+    assert wto_kinds(d) == "same,del,same"
+    assert wto_texts(d) == "a|b|c"
+    assert d[1] == DiffLine { kind: "del", text: "b" }
+}
+
+test "wikitextops: line_diff insertion" {
+    let d = line_diff("a\nc\n", "a\nb\nc\n")
+    assert wto_kinds(d) == "same,add,same"
+    assert wto_texts(d) == "a|b|c"
+    assert d[1] == DiffLine { kind: "add", text: "b" }
+}
+
+test "wikitextops: line_diff replacement emits deletion before addition" {
+    let d = line_diff("a\nb\nc\n", "a\nx\nc\n")
+    assert wto_kinds(d) == "same,del,add,same"
+    assert wto_texts(d) == "a|b|x|c"
+}
+
+test "wikitextops: line_diff completely different single lines" {
+    let d = line_diff("a", "b")
+    assert wto_kinds(d) == "del,add"
+    assert wto_texts(d) == "a|b"
+}
+
+test "wikitextops: line_diff with empty old text" {
+    let d = line_diff("", "a\nb\n")
+    assert wto_kinds(d) == "add,add"
+    assert wto_texts(d) == "a|b"
+}
+
+test "wikitextops: line_diff with empty new text" {
+    let d = line_diff("a\nb", "")
+    assert wto_kinds(d) == "del,del"
+    assert wto_texts(d) == "a|b"
+}
+
+test "wikitextops: line_diff with both texts empty" {
+    let d = line_diff("", "")
+    assert d.len() == 0
+}
+
+test "wikitextops: line_diff treats blank line as a real line" {
+    let d = line_diff("a\n\nb\n", "a\nb\n")
+    assert wto_kinds(d) == "same,del,same"
+    assert wto_texts(d) == "a||b"
+    assert d[1] == DiffLine { kind: "del", text: "" }
+}
+
+test "wikitextops: line_diff handles appended paragraph" {
+    let d = line_diff("one\ntwo\n", "one\ntwo\nthree\nfour\n")
+    assert wto_kinds(d) == "same,same,add,add"
+    assert wto_texts(d) == "one|two|three|four"
+}

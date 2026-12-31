@@ -1,0 +1,392 @@
+namespace wikibot.blood
+
+// Pure wikitext string operations: section extraction and replacement,
+// parameter substitution, cosmetic normalization and line-level diffs.
+// No Wiki service is needed; every function is deterministic over its inputs.
+
+// ----- Heading helpers -----
+
+/// Returns the heading level (2..=6) of `line`, or 0 when `line` is not a
+/// balanced heading line. A heading line has the same number (2..6) of `=`
+/// on each side and non-empty trimmed inner text; surrounding whitespace on
+/// the line is ignored while checking.
+priv fn wto_heading_level(line: str) -> u64 {
+    let t = line.trim()
+    let n: u64 = t.len()
+    if n < 4 { return 0 }
+    let lead: u64 = 0
+    loop (k: u64 = 0) {
+        if k >= n { lead = k; break }
+        if t.byte(k) != 61 { lead = k; break }
+        continue(k + 1)
+    }
+    if lead < 2 || lead > 6 { return 0 }
+    let trail: u64 = 0
+    loop (k: u64 = 0) {
+        if k >= n - lead { trail = k; break }
+        if t.byte(n - 1 - k) != 61 { trail = k; break }
+        continue(k + 1)
+    }
+    if trail != lead { return 0 }
+    let inner = t[lead..(n - lead)].trim()
+    if inner.is_empty() { return 0 }
+    lead
+}
+
+/// Returns the trimmed heading text of `line` (the part between the matching
+/// runs of `=`), or `""` when `line` is not a heading line.
+priv fn wto_heading_title(line: str) -> str {
+    let level = wto_heading_level(line)
+    if level == 0 { return "" }
+    let t = line.trim()
+    t[level..(t.len() - level)].trim().clone()
+}
+
+/// Finds the first heading line whose trimmed title equals `target`.
+/// Returns the line index, or `lines.len()` when no heading matches.
+priv fn wto_find_heading(lines: Vec<str>, target: str) -> u64 {
+    let n: u64 = lines.len()
+    let found: u64 = n
+    for i in 0..n {
+        let lvl = wto_heading_level(lines[i])
+        if found >= n && lvl > 0 && wto_heading_title(lines[i]) == target {
+            found = i
+        }
+    }
+    found
+}
+
+/// Returns the index of the first heading line after `start` whose level is
+/// `<= level`, or `lines.len()` when the section runs to the end of the text.
+priv fn wto_section_end(lines: Vec<str>, start: u64, level: u64) -> u64 {
+    let n: u64 = lines.len()
+    let end: u64 = n
+    let k: u64 = start + 1
+    loop (k: u64 = k) {
+        if k >= n { break }
+        let lvl = wto_heading_level(lines[k])
+        if lvl > 0 && lvl <= level {
+            end = k
+            break
+        }
+        continue(k + 1)
+    }
+    end
+}
+
+/// Joins `lines[from..to]` with `"\n"` into a fresh string.
+priv fn wto_join_lines(lines: Vec<str>, from: u64, to: u64) -> str {
+    let out: str = ""
+    let k: u64 = from
+    loop (k: u64 = k) {
+        if k >= to { break }
+        if k > from { out.push("\n") }
+        out.push(lines[k])
+        continue(k + 1)
+    }
+    out
+}
+
+// ----- Sections -----
+
+/// Extracts the body of the section headed by `heading`.
+///
+/// A heading line is a line (ignoring surrounding whitespace) with 2..6 `=`
+/// on each side and non-empty trimmed inner text, e.g. `== History ==` or
+/// `==History==`. Matching compares the trimmed heading text with the trimmed
+/// `heading` argument; the first matching heading wins.
+///
+/// The section ends at the next heading whose level is the same or higher
+/// (a smaller or equal number of `=`), or at the end of the text. The body is
+/// the lines between the heading line and that end, joined with `"\n"`. No
+/// blank lines are trimmed except that one trailing `"\n"` is removed (that is,
+/// one final empty body line created by the line break before the next
+/// heading or by a trailing newline). Returns `.None` when no heading matches.
+pub fn extract_section(text: str, heading: str) -> Option<str> {
+    let lines = text.split("\n")
+    let n: u64 = lines.len()
+    let target = heading.trim()
+    let found: u64 = wto_find_heading(lines, target)
+    if found >= n { return .None }
+    let level = wto_heading_level(lines[found])
+    let end: u64 = wto_section_end(lines, found, level)
+    let body_end: u64 = end
+    if body_end > found + 1 && lines[body_end - 1].is_empty() {
+        body_end = body_end - 1
+    }
+    .Some(wto_join_lines(lines, found + 1, body_end))
+}
+
+/// Replaces the body of the section headed by `heading` with `new_body`, or
+/// appends a new section when no heading matches (same matching rule as
+/// `extract_section`; the first match is replaced).
+///
+/// When the heading exists, the heading line and everything before it are kept
+/// verbatim; the old body (up to the next heading of the same or higher level,
+/// or EOF) is replaced by `new_body` surrounded by single newlines:
+/// `heading line + "\n" + new_body + "\n"`. The next heading and everything
+/// after it are kept verbatim. The original heading line's own formatting is
+/// preserved.
+///
+/// When the heading does not exist, the text is first made to end with `"\n"`
+/// (a newline is added if missing, including for empty input), then
+/// `"\n== <heading> ==\n\n<new_body>\n"` is appended, where `<heading>` is the
+/// trimmed heading argument.
+pub fn replace_section(text: str, heading: str, new_body: str) -> str {
+    let lines = text.split("\n")
+    let n: u64 = lines.len()
+    let target = heading.trim()
+    let found: u64 = wto_find_heading(lines, target)
+    let out: str = ""
+    if found >= n {
+        out.push(text)
+        if !out.ends_with("\n") { out.push("\n") }
+        out.push("\n== ${target} ==\n\n")
+        out.push(new_body)
+        out.push("\n")
+        return out
+    }
+    let level = wto_heading_level(lines[found])
+    let end: u64 = wto_section_end(lines, found, level)
+    out.push(wto_join_lines(lines, 0, found + 1))
+    out.push("\n")
+    out.push(new_body)
+    out.push("\n")
+    if end < n {
+        out.push(wto_join_lines(lines, end, n))
+    }
+    out
+}
+
+// ----- Parameter substitution -----
+
+/// Substitutes `{{{name}}}` and `{{{name|default}}}` placeholders in `text`.
+///
+/// Each placeholder is scanned left to right. The inner text before the first
+/// `|` is the parameter name (trimmed); a matching key in `params` (keys are
+/// trimmed too, first match in order wins) is replaced by its value verbatim.
+/// If no key matches and a `|` was present with a non-empty default, the
+/// default is inserted verbatim. Otherwise (unknown parameter without a
+/// default, an empty default, or an unclosed `{{{`) the original placeholder
+/// text is left unchanged. Double-brace templates `{{...}}` are not touched;
+/// inserted values are not rescanned for further placeholders.
+pub fn substitute(text: str, params: Vec<(str, str)>) -> str {
+    let out: str = ""
+    let n: u64 = text.len()
+    loop (pos: u64 = 0) {
+        if pos >= n { break }
+        let rest = text[pos..n]
+        let rel: u64 = rest.find("{{{") ?? rest.len()
+        let open: u64 = pos + rel
+        if open >= n {
+            out.push(text[pos..n])
+            break
+        }
+        if open > pos { out.push(text[pos..open]) }
+        let after: u64 = open + 3
+        if after >= n {
+            out.push(text[open..n])
+            break
+        }
+        let tail = text[after..n]
+        let close_rel: u64 = tail.find("}}}") ?? tail.len()
+        let close: u64 = after + close_rel
+        if close >= n {
+            out.push(text[open..n])
+            break
+        }
+        let inner = text[after..close]
+        let original = text[open..(close + 3)]
+        let bar: u64 = inner.find("|") ?? inner.len()
+        let name_part = inner[0..bar]
+        let has_default = bar < inner.len()
+        let default_part = if has_default { inner[(bar + 1)..inner.len()] } else { "" }
+        let name = name_part.trim()
+        let found_value: Option<str> = .None
+        for i in 0..params.len() {
+            let (k, v) = params[i]
+            if found_value.is_none() && k.trim() == name {
+                found_value = .Some(v.clone())
+            }
+        }
+        match found_value {
+            .Some(v) => out.push(v),
+            .None => {
+                if has_default && !default_part.is_empty() {
+                    out.push(default_part)
+                } else {
+                    out.push(original)
+                }
+            },
+        }
+        continue(close + 3)
+    }
+    out
+}
+
+// ----- Cosmetic normalization -----
+
+/// Removes trailing spaces and tabs from a single line.
+priv fn wto_rtrim_ws(line: str) -> str {
+    let end: u64 = 0
+    loop (k: u64 = 0) {
+        if k >= line.len() { end = 0; break }
+        let idx: u64 = line.len() - 1 - k
+        let b = line.byte(idx)
+        if b != 32 && b != 9 { end = idx + 1; break }
+        continue(k + 1)
+    }
+    line[0..end].clone()
+}
+
+/// Builds `level` consecutive `=` characters.
+priv fn wto_equals(level: u64) -> str {
+    let out: str = ""
+    let k: u64 = 0
+    loop (k: u64 = k) {
+        if k >= level { break }
+        out.push("=")
+        continue(k + 1)
+    }
+    out
+}
+
+/// Normalizes a heading line to `== Title ==` form (one space inside each
+/// run of equals, level preserved, inner whitespace trimmed). Non-heading
+/// lines are returned unchanged.
+priv fn wto_normalize_heading(line: str) -> str {
+    let level = wto_heading_level(line)
+    if level == 0 { return line.clone() }
+    let title = wto_heading_title(line)
+    let eq = wto_equals(level)
+    let out: str = ""
+    out.push(eq)
+    out.push(" ")
+    out.push(title)
+    out.push(" ")
+    out.push(eq)
+    out
+}
+
+/// Applies simple, documented cosmetic normalizations to wikitext:
+///
+/// 1. Trailing spaces and tabs are trimmed from every line.
+/// 2. Heading lines (balanced 2..6 `=` on each side with non-empty inner text,
+///    matched after trimming the line) are rewritten with exactly one space
+///    inside the equals: `==Title==` and `==  Title  ==` both become
+///    `== Title ==`; the level is preserved. Leading whitespace on a heading
+///    line is normalized away; non-heading lines are left unchanged.
+/// 3. Runs of three or more consecutive newlines (two or more consecutive
+///    blank lines) are collapsed to exactly two newlines (one blank line).
+/// 4. All trailing newlines are stripped, then if any content remains a single
+///    `"\n"` is appended; empty or whitespace-only input becomes `""`.
+pub fn cosmetic_changes(text: str) -> str {
+    let lines = text.split("\n")
+    let out: str = ""
+    let prev_empty = false
+    let first = true
+    for i in 0..lines.len() {
+        let trimmed = wto_rtrim_ws(lines[i])
+        let line = wto_normalize_heading(trimmed)
+        if line.is_empty() && prev_empty {
+            // Skip consecutive blank lines: 3+ newlines collapse to 2.
+        } else {
+            if !first { out.push("\n") }
+            out.push(line)
+            first = false
+            prev_empty = line.is_empty()
+        }
+    }
+    let end: u64 = 0
+    loop (k: u64 = 0) {
+        if k >= out.len() { end = 0; break }
+        let idx: u64 = out.len() - 1 - k
+        if out.byte(idx) != 10 { end = idx + 1; break }
+        continue(k + 1)
+    }
+    if end == 0 { return "" }
+    let final = out[0..end].clone()
+    final.push("\n")
+    final
+}
+
+// ----- Line diff -----
+
+/// One line of a line-level diff: `kind` is `"same"`, `"del"` or `"add"`,
+/// and `text` is the line content without its newline.
+@derive(std.Json, std.Eq)
+pub struct DiffLine {
+    pub kind: str,
+    pub text: str,
+}
+
+/// Splits `text` into lines by `"\n"`, ignoring one trailing empty line when
+/// `text` ends with a final newline. Empty text yields no lines.
+priv fn wto_diff_lines(text: str) -> Vec<str> {
+    let parts = text.split("\n")
+    let n: u64 = parts.len()
+    let limit: u64 = n
+    if n > 0 && parts[n - 1].is_empty() { limit = n - 1 }
+    let out = Vec.new<str>()
+    for i in 0..limit {
+        out.push(parts[i].clone())
+    }
+    out
+}
+
+/// Computes an LCS-based line diff of `old_text` and `new_text`.
+///
+/// Both texts are split into lines by `"\n"`; a trailing empty line caused by
+/// a final newline is ignored, so `"a\nb\n"` and `"a\nb"` compare equal.
+/// A standard dynamic-programming longest-common-subsequence table drives the
+/// walk. Output order follows the document: unchanged lines are `"same"`,
+/// lines only in `old_text` are `"del"`, lines only in `new_text` are `"add"`.
+/// When both a deletion and an addition are possible at the same position
+/// (for example in a replacement), the deletion is emitted before the
+/// addition. Complexity is O(m*n) time and space in the line counts.
+pub fn line_diff(old_text: str, new_text: str) -> Vec<DiffLine> {
+    let old = wto_diff_lines(old_text)
+    let new = wto_diff_lines(new_text)
+    let m: u64 = old.len()
+    let n: u64 = new.len()
+    let cols: u64 = n + 1
+    let dp = Vec.filled<u64>((m + 1) * cols, 0)
+    for a in 0..m {
+        let i: u64 = m - 1 - a
+        for b in 0..n {
+            let j: u64 = n - 1 - b
+            if old[i] == new[j] {
+                dp[i * cols + j] = dp[(i + 1) * cols + (j + 1)] + 1
+            } else {
+                let down = dp[(i + 1) * cols + j]
+                let right = dp[i * cols + (j + 1)]
+                dp[i * cols + j] = if down >= right { down } else { right }
+            }
+        }
+    }
+    let out = Vec.new<DiffLine>()
+    loop (i: u64 = 0, j: u64 = 0) {
+        if i >= m && j >= n { break }
+        if i < m && j < n && old[i] == new[j] {
+            out.push(DiffLine { kind: "same", text: old[i].clone() })
+            continue(i + 1, j + 1)
+        }
+        if i < m && j < n {
+            let down = dp[(i + 1) * cols + j]
+            let right = dp[i * cols + (j + 1)]
+            if down >= right {
+                out.push(DiffLine { kind: "del", text: old[i].clone() })
+                continue(i + 1, j)
+            }
+            out.push(DiffLine { kind: "add", text: new[j].clone() })
+            continue(i, j + 1)
+        }
+        if i < m {
+            out.push(DiffLine { kind: "del", text: old[i].clone() })
+            continue(i + 1, j)
+        }
+        out.push(DiffLine { kind: "add", text: new[j].clone() })
+        continue(i, j + 1)
+    }
+    out
+}

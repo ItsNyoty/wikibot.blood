@@ -9,7 +9,7 @@ Repo: https://github.com/ItsNyoty/wikibot.blood · Wiki: https://github.com/ItsN
 - Small, composable helpers over the `Wiki` service (GET + form POST).
 - Track Blood pre-alpha (0.0.28) — no back-compat guarantees before 1.0.
 
-**Current version:** 0.5.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
+**Current version:** 0.6.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
 
 ---
 
@@ -140,7 +140,7 @@ Both OAuth 1.0a and OAuth 2.0 consumers choose from the same set of applicable g
 
 ---
 
-## v0.5.0 — Page management & moderation (shipped, current)
+## v0.5.0 — Page management & moderation (shipped)
 
 Goal: let bots clean up and moderate a wiki, not just read and edit.
 
@@ -159,16 +159,24 @@ Goal: let bots clean up and moderate a wiki, not just read and edit.
 
 ---
 
-## v0.6 — Wikitext toolkit (planned next)
+## v0.6.0 — Wikitext toolkit (shipped, current)
 
-- ⬜ Parse wikitext into `Link`, `Template`, `Category`, `Section`, `Parameter`
-- ⬜ Section extraction/replacement
-- ⬜ Template substitution
-- ⬜ Cosmetic changes, diff helpers
+Goal: let bots work with wikitext directly, without a wiki or network. All helpers below are pure (`needs` no `Wiki`, no `fails`).
+
+- ✅ **Parse models (`wikitext.blood`)** — `Link { target, label }`, `Category { name, sortkey }`, `TemplateParam { name, value }`, `Template { name, params }`, `Parameter { name, default }`, `Section { level, heading, text }`; all derive `std.Json`, `std.Eq` and have `.new()`.
+- ✅ **Parse wikitext into `Link`, `Template`, `Category`, `Section`, `Parameter`** — `parse_links(text) -> Vec<Link>` (skips `Category:` / `File:` / `Image:` targets, label defaults to target), `parse_categories(text) -> Vec<Category>`, `parse_parameters(text) -> Vec<Parameter>`, `parse_templates(text) -> Vec<Template>` (top-level only; positional params numbered `"1"`, `"2"`, …; named `k=v`; nested templates stay verbatim in values), `parse_sections(text) -> Vec<Section>` (headings 2..6 `=`; non-empty intro is level 0).
+- ✅ **Section extraction/replacement (`wikitext_ops.blood`)** — `extract_section(text, heading) -> Option<str>` (first matching heading; body until next heading of same/higher level) and `replace_section(text, heading, new_body) -> str` (replaces the existing body preserving the heading and the rest; appends `== heading ==` when absent).
+- ✅ **Template substitution** — `substitute(text, params) -> str` for `{{{name}}}` / `{{{name|default}}}`; unknown parameters without a default are left as-is; first matching key wins.
+- ✅ **Cosmetic changes, diff helpers** — `cosmetic_changes(text) -> str` (trims trailing whitespace per line, normalizes heading spacing `==Title==` → `== Title ==`, collapses 3+ newlines to 2, exactly one trailing newline) and `DiffLine { kind, text }` + `line_diff(old_text, new_text) -> Vec<DiffLine>` (`kind` is `"same"` / `"del"` / `"add"`, LCS-based).
+- ✅ **Limitations documented** — simple scanners; no comment / `<nowiki>` / `<pre>` / `<ref>` handling.
+- ✅ **Docs** — README ("Wikitext toolkit (v0.6)"), SKILL, ROADMAP updated; models listed; version bumped to `0.6.0` in both `package.blood` files; dependency tag examples use `v0.6.0`; `DEFAULT_USER_AGENT` is `wikibot.blood/0.6.0 (https://github.com/ItsNyoty/wikibot.blood)`.
+- ✅ **Tests** — `wikitext_tests.blood` (52) and `wikitext_ops_tests.blood` (44); full suite 257 picked / 257 pass under `blood test --engine vm`.
+
+**Acceptance:** parsing, section operations, substitution, cosmetic changes and line diff work as pure functions with no `Wiki` service, covered by tests. ✅
 
 ---
 
-## v0.7 — Files & Commons (planned)
+## v0.7 — Files & Commons (planned, next)
 
 - ⬜ `FilePage`, `file_info` (size, mime, sha1, url, metadata)
 - ⬜ Upload, chunked upload, stash, rotate, overwrite
@@ -213,6 +221,6 @@ Goal: let bots clean up and moderate a wiki, not just read and edit.
 ## Constraints / notes
 
 - Blood is pre-alpha (0.0.28): expect syntax churn; pin `toolchain` in `package.blood`.
-- Windows native tests need Clang + MSVC; VM is the fallback (all 161 tests pass under `blood test --engine vm`; the earlier two `page_content` failures were a malformed fake fixture and were fixed).
+- Windows native tests need Clang + MSVC; VM is the fallback (all 257 tests pass under `blood test --engine vm`; the earlier two `page_content` failures were a malformed fake fixture and were fixed).
 - Building on the library: Blood has no `import`/`use`; consumers declare the `Dep` + grants, provide a `Wiki` layer, and prefix every library item with `wikibot.blood.`. Wrappers, own packages on top, custom `Wiki` layers and model wrappers are documented in README and SKILL ("Building on wikibot.blood").
 - Focus on the library; do not copy pywikibot's `scripts/` bot layer — offer examples instead.

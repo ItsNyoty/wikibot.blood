@@ -1,0 +1,245 @@
+namespace wikibot.blood
+
+// Files and Commons helpers: file metadata, file history, upload from URL,
+// file URLs and file usage. All functions declare `needs { Wiki }` so tests
+// can provide a fake layer and production can provide `Wiki.Live`.
+
+// ----- Models -----
+
+/// Metadata for a file on a MediaWiki site (`prop=imageinfo`).
+@derive(std.Json, std.Eq)
+pub struct FileInfo {
+    pub title: str,
+    pub exists: bool,
+    pub url: str,
+    pub size: u64,
+    pub width: u64,
+    pub height: u64,
+    pub mime: str,
+    pub sha1: str,
+}
+
+/// Creates an empty `FileInfo` placeholder.
+pub fn FileInfo.new() -> FileInfo {
+    FileInfo {
+        title: "",
+        exists: false,
+        url: "",
+        size: 0,
+        width: 0,
+        height: 0,
+        mime: "",
+        sha1: "",
+    }
+}
+
+/// One revision of a file (`prop=imageinfo&iiprop=timestamp|...`).
+@derive(std.Json, std.Eq)
+pub struct FileRevision {
+    pub timestamp: str,
+    pub user: str,
+    pub comment: str,
+    pub url: str,
+    pub size: u64,
+}
+
+/// Creates an empty `FileRevision` placeholder.
+pub fn FileRevision.new() -> FileRevision {
+    FileRevision {
+        timestamp: "",
+        user: "",
+        comment: "",
+        url: "",
+        size: 0,
+    }
+}
+
+// ----- Decode targets (local `Files*` Option-field structs) -----
+
+/// One imageinfo entry; fields not requested stay `None`.
+@derive(std.Json)
+pub struct FilesImageInfo {
+    pub url: Option<str>,
+    pub size: Option<u64>,
+    pub width: Option<u64>,
+    pub height: Option<u64>,
+    pub mime: Option<str>,
+    pub sha1: Option<str>,
+    pub timestamp: Option<str>,
+    pub user: Option<str>,
+    pub comment: Option<str>,
+}
+
+/// One page entry in a query response.
+@derive(std.Json)
+pub struct FilesPage {
+    pub title: Option<str>,
+    pub missing: Option<bool>,
+    pub imageinfo: Option<Vec<FilesImageInfo>>,
+}
+
+/// The `query` block.
+@derive(std.Json)
+pub struct FilesQuery {
+    pub pages: Option<Vec<FilesPage>>,
+}
+
+/// Top-level `query` response envelope.
+@derive(std.Json)
+pub struct FilesEnvelope {
+    pub query: Option<FilesQuery>,
+}
+
+/// The `upload` object inside an upload response.
+@derive(std.Json)
+pub struct FilesUpload {
+    pub result: Option<str>,
+    pub filename: Option<str>,
+}
+
+/// Top-level `action=upload` response envelope.
+@derive(std.Json)
+pub struct FilesUploadEnvelope {
+    pub upload: Option<FilesUpload>,
+}
+
+// ----- Queries -----
+
+/// Fetches file metadata (`prop=imageinfo&iiprop=url|size|mime|sha1`).
+/// A missing file returns a `FileInfo` with `exists = false` and default fields.
+pub fn file_info(title: str) -> FileInfo needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("query", [
+        ("titles", title.clone()),
+        ("prop", "imageinfo"),
+        ("iiprop", "url|size|mime|sha1"),
+    ]) ?
+    let parsed: FilesEnvelope = decode_body<FilesEnvelope>(resp.body) ?
+    let out = FileInfo.new()
+    out.title = title.clone()
+    match parsed.query {
+        .Some(q) => match q.pages {
+            .Some(pages) => match pages.get_cloned(0) {
+                .Some(page) => {
+                    out.title = page.title ?? title.clone()
+                    if page.missing ?? false {
+                        return out
+                    }
+                    match page.imageinfo {
+                        .Some(list) => match list.get_cloned(0) {
+                            .Some(ii) => {
+                                out.exists = true
+                                out.url = ii.url ?? ""
+                                out.size = ii.size ?? 0
+                                out.width = ii.width ?? 0
+                                out.height = ii.height ?? 0
+                                out.mime = ii.mime ?? ""
+                                out.sha1 = ii.sha1 ?? ""
+                            },
+                            .None => (),
+                        },
+                        .None => (),
+                    }
+                },
+                .None => (),
+            },
+            .None => (),
+        },
+        .None => (),
+    }
+    out
+}
+
+/// Lists revisions of a file (`prop=imageinfo`), following `iicontinue`.
+/// Requests up to 50 revisions per round, follows continuation for up to 200
+/// rounds, and stops once `limit` revisions have been collected.
+/// `limit == 0` returns an empty Vec without making a request.
+pub fn file_history(title: str, limit: u64) -> Vec<FileRevision> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<FileRevision>()
+    if limit == 0 { return out }
+    let base: Vec<(str, str)> = [
+        ("prop", "imageinfo"),
+        ("titles", title.clone()),
+        ("iilimit", "50"),
+        ("iiprop", "timestamp|user|comment|url|size"),
+    ]
+    let params = clone_params(base)
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: FilesEnvelope = decode_body<FilesEnvelope>(resp.body) ?
+        match parsed.query {
+            .Some(q) => match q.pages {
+                .Some(pages) => match pages.get_cloned(0) {
+                    .Some(page) => match page.imageinfo {
+                        .Some(list) => {
+                            let i: u64 = 0
+                            loop (i: u64 = i) {
+                                if i >= list.len() { break }
+                                if out.len() >= limit { break }
+                                match list.get_cloned(i) {
+                                    .Some(ii) => out.push(FileRevision {
+                                        timestamp: ii.timestamp ?? "",
+                                        user: ii.user ?? "",
+                                        comment: ii.comment ?? "",
+                                        url: ii.url ?? "",
+                                        size: ii.size ?? 0,
+                                    }),
+                                    .None => (),
+                                }
+                                continue(i + 1)
+                            }
+                        },
+                        .None => (),
+                    },
+                    .None => (),
+                },
+                .None => (),
+            },
+            .None => (),
+        }
+        if out.len() >= limit { break }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}
+
+/// Uploads a file from `source_url` (`action=upload`).
+/// POSTs `filename`, `url`, `comment` and a fresh CSRF `token`; adds
+/// `ignorewarnings=1` only when `ignore_warnings` is true.
+/// Returns the uploaded filename on a `Success` result and fails with
+/// `WikiError.ApiError` when the API returns another result (such as `Warning`).
+pub fn upload_from_url(filename: str, source_url: str, comment: str, ignore_warnings: bool) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+    let token = edit_token() ?
+    let params: Vec<(str, str)> = [
+        ("filename", filename.clone()),
+        ("url", source_url.clone()),
+        ("comment", comment.clone()),
+        ("token", token.token.clone()),
+    ]
+    if ignore_warnings { params.push(("ignorewarnings", "1")) }
+    let resp = Wiki.request_post("upload", params) ?
+    let parsed: FilesUploadEnvelope = decode_body<FilesUploadEnvelope>(resp.body) ?
+    let .Some(upload) = parsed.upload else {
+        fail WikiError.ApiError { code: "no-upload-result", info: "response has no upload object" }
+    }
+    let result = upload.result ?? ""
+    if result == "Success" {
+        return upload.filename ?? filename.clone()
+    }
+    fail WikiError.ApiError { code: "upload-failed", info: result }
+}
+
+/// Returns the direct URL of a file (`file_info(title)?.url`).
+pub fn file_url(title: str) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+    let info = file_info(title) ?
+    info.url
+}
+
+/// Lists pages that use `file` (Commons terminology alias for `image_usage`).
+pub fn file_usage(file: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+    image_usage(file, limit) ?
+}

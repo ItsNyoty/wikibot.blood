@@ -1,0 +1,287 @@
+namespace wikibot.blood
+
+// Tests for files.blood: file_info, file_url, file_history (continuation and
+// limits), upload_from_url, and file_usage delegation.
+// Uses `Wiki.FilesFake`, which answers canned MediaWiki JSON by title.
+
+/// A fake `Wiki` layer for file queries and uploads.
+layer Wiki.FilesFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action != "query" {
+            fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+        }
+        if has_param(params, "meta", "tokens") {
+            let token_type = param_value(params, "type") ?? ""
+            if token_type == "csrf" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"tokens":{"csrftoken":"csrf-tok"}}}"#,
+                }
+            }
+            fail WikiError.ApiError { code: "no-fixture", info: "no token fixture for $token_type" }
+        }
+        if has_param(params, "list", "imageusage") {
+            if !has_param(params, "iutitle", "File:Example.jpg") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"missing-iutitle","info":"iutitle was not passed"}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{"imageusage":[{"pageid":70,"ns":0,"title":"Gallery"},{"pageid":71,"ns":0,"title":"Article using file"}]}}"#,
+            }
+        }
+        if has_param(params, "prop", "imageinfo") {
+            let title = param_value(params, "titles") ?? ""
+            if title.contains("NoRequest") {
+                fail WikiError.ApiError { code: "unexpected-request", info: "no request expected for $title" }
+            }
+            if title.contains("Blocked") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"blocked","info":"You have been blocked from uploading."}}"#,
+                }
+            }
+            if title.contains("BadJson") {
+                return ApiResponse {
+                    ok: true,
+                    body: "not-json",
+                }
+            }
+            if title.contains("Missing") {
+                return ApiResponse {
+                    ok: true,
+                    body: "{\"query\":{\"pages\":[{\"title\":\"${title}\",\"missing\":true}]}}",
+                }
+            }
+            let iiprop = param_value(params, "iiprop") ?? ""
+            if iiprop.contains("timestamp") {
+                if param_value(params, "iicontinue") == .Some("20260101000000|2") {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"batchcomplete":"","query":{"pages":[{"pageid":6,"ns":6,"title":"File:Example.jpg","imageinfo":[{"timestamp":"2026-01-01T00:02:00Z","user":"Carol","comment":"third upload","url":"https://upload.wikimedia.org/wikipedia/commons/archive/a/a9/20260101000200!Example.jpg","size":333},{"timestamp":"2026-01-01T00:03:00Z","user":"Dave","comment":"fourth upload","url":"https://upload.wikimedia.org/wikipedia/commons/archive/a/a9/20260101000300!Example.jpg","size":444}]}]}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"continue":{"iicontinue":"20260101000000|2","continue":"||"},"query":{"pages":[{"pageid":6,"ns":6,"title":"File:Example.jpg","imageinfo":[{"timestamp":"2026-01-01T00:00:00Z","user":"Alice","comment":"first upload","url":"https://upload.wikimedia.org/wikipedia/commons/archive/a/a9/20260101000000!Example.jpg","size":111},{"timestamp":"2026-01-01T00:01:00Z","user":"Bob","comment":"second upload","url":"https://upload.wikimedia.org/wikipedia/commons/archive/a/a9/20260101000100!Example.jpg","size":222}]}]}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"batchcomplete":"","query":{"pages":[{"pageid":6,"ns":6,"title":"File:Example.jpg","imagerepository":"local","imageinfo":[{"size":123456,"width":800,"height":600,"mime":"image/jpeg","sha1":"abc123def4567890abcdef1234567890abcdef12","url":"https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg"}]}]}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no files fixture" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action != "upload" {
+            fail WikiError.ApiError { code: "no-fixture", info: "files fake has no POST fixture for $action" }
+        }
+        let token = param_value(params, "token") ?? ""
+        if token != "csrf-tok" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"badtoken","info":"Invalid CSRF token."}}"#,
+            }
+        }
+        let filename = param_value(params, "filename") ?? ""
+        let url = param_value(params, "url") ?? ""
+        let comment = param_value(params, "comment") ?? ""
+        if filename.is_empty() || !url.starts_with("https://") || comment.is_empty() {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"bad-upload-params","info":"filename, url and comment are required"}}"#,
+            }
+        }
+        match param_value(params, "ignorewarnings") {
+            .Some(v) => {
+                if v != "1" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"error":{"code":"bad-ignorewarnings","info":"ignorewarnings must be 1"}}"#,
+                    }
+                }
+            },
+            .None => (),
+        }
+        let ignore = has_param(params, "ignorewarnings", "1")
+        if filename.contains("Warn") && !ignore {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"upload":{"result":"Warning","warnings":{"fileexists":"Example.jpg"}}}"#,
+            }
+        }
+        return ApiResponse {
+            ok: true,
+            body: "{\"upload\":{\"result\":\"Success\",\"filename\":\"${filename}\"}}",
+        }
+    }
+}
+
+/// Classifies the outcome of `file_info(title)` with an exhaustive catch over
+/// every `WikiError` variant (including `UserBlocked`) and `std.json.Bad`.
+fn files_probe_error(title: str) -> str needs { Wiki } {
+    try {
+        let info = file_info(title) ?
+        if info.exists { "ok-exists" } else { "ok-missing" }
+    } catch {
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.ApiError { code, .. } => code,
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Returns the error label `upload_from_url` raises (or "ok"), exhaustive catch.
+fn files_upload_error(filename: str, ignore_warnings: bool) -> str needs { Wiki } {
+    try {
+        let _ = upload_from_url(filename, "https://example.org/source.jpg", "Upload test", ignore_warnings) ?
+        "ok"
+    } catch {
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.ApiError { code, .. } => code,
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+test "files: file_info maps fields" {
+    provide { Wiki.FilesFake } {
+        let info = file_info("File:Example.jpg") ?
+        assert info.title == "File:Example.jpg"
+        assert info.exists
+        assert info.url == "https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg"
+        assert info.size == 123456
+        assert info.width == 800
+        assert info.height == 600
+        assert info.mime == "image/jpeg"
+        assert info.sha1 == "abc123def4567890abcdef1234567890abcdef12"
+    }
+}
+
+test "files: file_info missing file has exists false and defaults" {
+    provide { Wiki.FilesFake } {
+        let info = file_info("File:Missing.png") ?
+        assert info.title == "File:Missing.png"
+        assert !info.exists
+        assert info.url == ""
+        assert info.size == 0
+        assert info.width == 0
+        assert info.height == 0
+        assert info.mime == ""
+        assert info.sha1 == ""
+    }
+}
+
+test "files: file_url returns the file url" {
+    provide { Wiki.FilesFake } {
+        let url = file_url("File:Example.jpg") ?
+        assert url == "https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg"
+        let missing = file_url("File:Missing.png") ?
+        assert missing == ""
+    }
+}
+
+test "files: constructors return empty placeholders" {
+    let info = FileInfo.new()
+    assert info == FileInfo { title: "", exists: false, url: "", size: 0, width: 0, height: 0, mime: "", sha1: "" }
+    let rev = FileRevision.new()
+    assert rev == FileRevision { timestamp: "", user: "", comment: "", url: "", size: 0 }
+}
+
+test "files: file_history maps fields and follows continuation" {
+    provide { Wiki.FilesFake } {
+        let revs = file_history("File:Example.jpg", 10) ?
+        assert revs.len() == 4
+        assert revs[0].timestamp == "2026-01-01T00:00:00Z"
+        assert revs[0].user == "Alice"
+        assert revs[0].comment == "first upload"
+        assert revs[0].url == "https://upload.wikimedia.org/wikipedia/commons/archive/a/a9/20260101000000!Example.jpg"
+        assert revs[0].size == 111
+        assert revs[1].user == "Bob"
+        assert revs[2].user == "Carol"
+        assert revs[2].comment == "third upload"
+        assert revs[2].size == 333
+        assert revs[3].user == "Dave"
+        assert revs[3].timestamp == "2026-01-01T00:03:00Z"
+        assert revs[3].size == 444
+    }
+}
+
+test "files: file_history respects limit across continuation" {
+    provide { Wiki.FilesFake } {
+        let revs = file_history("File:Example.jpg", 3) ?
+        assert revs.len() == 3
+        assert revs[0].user == "Alice"
+        assert revs[1].user == "Bob"
+        assert revs[2].user == "Carol"
+        let one = file_history("File:Example.jpg", 1) ?
+        assert one.len() == 1
+        assert one[0].user == "Alice"
+    }
+}
+
+test "files: file_history limit zero makes no request" {
+    provide { Wiki.FilesFake } {
+        let revs = file_history("File:NoRequest", 0) ?
+        assert revs.len() == 0
+    }
+}
+
+test "files: upload_from_url succeeds" {
+    provide { Wiki.FilesFake } {
+        let name = upload_from_url("File:Example.jpg", "https://example.org/example.jpg", "Upload test", false) ?
+        assert name == "File:Example.jpg"
+    }
+}
+
+test "files: upload_from_url sends ignorewarnings only when true" {
+    provide { Wiki.FilesFake } {
+        let ignored = upload_from_url("File:Warn.png", "https://example.org/warn.png", "Overwrite with warnings ignored", true) ?
+        assert ignored == "File:Warn.png"
+        let code = files_upload_error("File:Warn.png", false)
+        assert code == "upload-failed"
+    }
+}
+
+test "files: upload_from_url fails ApiError upload-failed on Warning result" {
+    provide { Wiki.FilesFake } {
+        let code = files_upload_error("File:Warn.png", false)
+        assert code == "upload-failed"
+    }
+}
+
+test "files: file_usage delegates to image_usage" {
+    provide { Wiki.FilesFake } {
+        let pages = file_usage("File:Example.jpg", 10) ?
+        assert pages.len() == 2
+        assert pages[0] == Page { pageid: 70, ns: 0, title: "Gallery" }
+        assert pages[1] == Page { pageid: 71, ns: 0, title: "Article using file" }
+        let none = file_usage("File:NoRequest", 0) ?
+        assert none.len() == 0
+    }
+}
+
+test "files: errors map through exhaustive WikiError catch" {
+    provide { Wiki.FilesFake } {
+        assert files_probe_error("File:Blocked.png") == "userblocked"
+        assert files_probe_error("File:BadJson.png") == "badjson"
+        assert files_probe_error("File:Example.jpg") == "ok-exists"
+        assert files_probe_error("File:Missing.png") == "ok-missing"
+    }
+}
