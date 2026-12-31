@@ -20,7 +20,7 @@ Repo: https://github.com/ItsNyoty/wikibot.blood · Wiki: https://github.com/ItsN
 - ✅ `edit_token`, `login_token`, `login` (user + BotPasswords)
 - ✅ `LoginMethod`, `LoginResult`, `WikiError`
 - ✅ Models: `Page`, `PageContent`, `Revision`, `User`, `SiteInfo`, `EditToken`
-- ✅ README, `skills/wikibot-blood/SKILL.md`, tests (22/24 VM)
+- ✅ README, `skills/wikibot-blood/SKILL.md`, tests (current suite: 126/126 on VM)
 - 🟡 Session cookies not persisted (cookie jar missing) — carried into v0.4
 - 🟡 API-level errors not mapped to `WikiError.ApiError` — fixed in v0.2
 
@@ -39,7 +39,7 @@ Goal: make read/edit reliable and useful on real wikis.
 - ✅ **`nochange` / `missing` / `invalid` parsing** — `EditResult` carries `nochange` and `title`; `nochange: true` maps to `EditOutcome.result == "NoChange"` with `newrevid == 0`, and `EditOutcome.title` uses the server title when present. `page_content` / `page_revisions` return `PageNotFound` for `missing: true` and `InvalidTitle` for `invalid: true`; `page_info` returns `exists: false` for either (true only when `pageid > 0`).
 - ✅ **URL encoding** — `api_url` percent-encodes query keys and values via `std.url.encode_component`, so titles with `&`, `#`, `+`, spaces or non-ASCII text work.
 - ✅ **API shape decided** — title-string helper functions (`page_content("Title")`, `edit_page("Title", ...)`, `page_info("Title")`, …) are the canonical API. The `Page` struct is a plain data model with no first-class page-object methods. Documented in README.
-- ✅ README updated (edit options, page info, revisions, diffs, error mapping); tests now 81 picked / 79 pass under `blood test --engine vm` (2 pre-existing VM deep-JSON `page_content` failures)
+- ✅ README updated (edit options, page info, revisions, diffs, error mapping); current suite is 126 picked / 126 pass under `blood test --engine vm` (the earlier two `page_content` failures were a malformed fake fixture and were fixed)
 
 **Acceptance:** editing with options works; conflict surfaces as `WikiError.EditConflict`; history listing works against `Wiki.Fake`. ✅
 
@@ -58,7 +58,7 @@ Goal: let users find and enumerate content.
 - ✅ **Generator combinations** — pure helpers `intersect_pages(a, b)`, `union_pages(a, b)`, `filter_pages(pages, keep)` (dedupe by title, preserve order).
 - ✅ **Page props** — `page_props(title)`, `langlinks(title)`, `extlinks(title)`, `coordinates(title)` with their own continuation loops.
 - ✅ **Models** — `SearchResult`, `SearchSuggestion`, `PageProp`, `LangLink`, `ExtLink`, `Coordinate`, `RecentChange`, `NewPage`, `LogEvent`, `Contribution` (all derive `std.Json` and `std.Eq`).
-- ✅ README, ROADMAP and skill updated; tests 81 picked / 79 pass under `blood test --engine vm` (2 pre-existing VM deep-JSON `page_content` failures). Test files: `query_tests.blood` (`Wiki.QueryFake`), `props_tests.blood` (`Wiki.PropsFake`), `feed_tests.blood` (`Wiki.FeedFake`), `graph_tests.blood` (`Wiki.GraphFake`).
+- ✅ README, ROADMAP and skill updated; current suite is 126 picked / 126 pass under `blood test --engine vm` (no failing tests; the earlier two VM `page_content` failures were a malformed fake fixture and were fixed). Test files: `query_tests.blood` (`Wiki.QueryFake`), `props_tests.blood` (`Wiki.PropsFake`), `feed_tests.blood` (`Wiki.FeedFake`), `graph_tests.blood` (`Wiki.GraphFake`).
 
 **Acceptance:** all list helpers paginate via `continue`; tests cover multi-response continuation. ✅
 
@@ -69,16 +69,19 @@ Goal: let users find and enumerate content.
 Goal: real authenticated bots.
 
 - ✅ **Cookie jar session** — `new_cookie_jar()` creates a shared mutex `http.CookieJar`; wire it with `provide { http.Client.Cookies(jar), wikibot.blood.Wiki.Live }` so login persists, and release afterwards with `std.sync.Shared.release_mutex(move jar)`. Linear: `needs { std.sys.Random } fails { std.sys.IoError }`.
-- ✅ **OAuth 2.0 bearer** — `Wiki.Live` reads `WIKI_ACCESS_TOKEN`; when set it adds `Authorization: Bearer <token>` to GET and POST requests. Pure helper `oauth2_header(token) -> "Bearer <token>"`.
+- ✅ **Config-driven live layer** — `Wiki.LiveAt(api_base, user_agent, bearer: Option<str>)` needs only `http.Client` (no `std.sys.Env`); sends `Authorization: Bearer <bearer>` when `bearer` is `Some`. Useful when config is explicit or a layer should not read environment variables.
+- ✅ **OAuth 2.0 bearer** — `Wiki.Live` reads `WIKI_ACCESS_TOKEN` (exported-but-empty env vars `WIKI_API_BASE`, `WIKI_USER_AGENT`, `WIKI_ACCESS_TOKEN` count as unset); when set it adds `Authorization: Bearer <token>` to GET and POST requests. `Wiki.LiveAt(..., .Some(token))` does the same without env reads. Pure helper `oauth2_header(token) -> "Bearer <token>"`.
 - ✅ **OAuth 1.0a header builder** — `oauth1_header(method, url, params, credentials, nonce, timestamp)` builds an RFC 5849 HMAC-SHA1 `Authorization` header (base URL without query, `params` excluding `oauth_*`) from `OAuth1Credentials`. Pure and tested with fixed vectors; **not auto-wired into `Wiki.Live`** yet.
-- ✅ **More tokens** — generic `token(kind) -> EditToken` (`meta=tokens&type=<kind>`, looks up `<kind>token`, missing/empty → `WikiError.InvalidToken`) plus wrappers `patrol_token()`, `watch_token()`, `delete_token()`, `move_token()`, `import_token()`.
-- ✅ **Blocked-user detection + auth error mapping** — `UserInfo` + `UserInfo.new()`, `user_info()` (`meta=userinfo&uiprop=blockinfo|groups`), `is_logged_in()` (`id > 0 && !anon`), `require_login()` (fails `WikiError.NotLoggedIn` when anon or id 0). New `WikiError.UserBlocked { info }`; `api_error_to_wiki_error` / `decode_body` / `edit_impl` map `notloggedin` / `assertuserfailed` / `assertbotfailed` → `NotLoggedIn`, `blocked` → `UserBlocked { info }`, `editconflict` → `EditConflict`, other codes → `ApiError`.
-- ✅ **2FA completion** — `login_2fa(method, code)` runs the same two-step login flow and adds `OATHToken=<code>` to the login POST, with the same `PASS` / `FAIL` / `UI` → `LoginResult` mapping as `login`.
+- ✅ **More tokens** — generic `token(kind) -> EditToken` (`meta=tokens&type=<kind>`, looks up `<kind>token`, missing/empty or MediaWiki's anonymous placeholder `+\` → `WikiError.InvalidToken`). Valid token types include `csrf`, `login`, `patrol`, `watch`, `rollback`. Wrappers: `patrol_token()`, `watch_token()`, `rollback_token()`. MediaWiki has no `delete`/`move`/`import` token types — those actions use the csrf token — so `delete_token()`, `move_token()`, `import_token()` delegate to `edit_token()`.
+- ✅ **Login result mapping** — `login` maps MediaWiki `action=login` results: `Success` → `LoggedIn`, `Failed` → `Failed`, `Aborted` / `NeedToken` / `WrongToken` → `Failed` (raw result as `reason`), `UI` → `NeedsInteraction`; legacy `PASS` / `FAIL` fixture values are still accepted for backward compatibility.
+- ✅ **Blocked-user detection + auth error mapping** — `UserInfo` + `UserInfo.new()`, `user_info()` (`meta=userinfo&uiprop=blockinfo|groups`; missing `query`/`userinfo` fails `WikiError.ApiError { code: "no-userinfo", info: "response has no userinfo" }`), `is_logged_in()` (`id > 0 && !anon`), `require_login()` (fails `WikiError.NotLoggedIn` when anon or id 0). New `WikiError.UserBlocked { info }`; `api_error_to_wiki_error` / `decode_body` / `edit_impl` map `notloggedin` / `assertuserfailed` / `assertbotfailed` → `NotLoggedIn`, `blocked` / `autoblocked` → `UserBlocked { info }`, `editconflict` → `EditConflict`, other codes → `ApiError`.
+- ✅ **2FA completion** — `login_2fa(method, code)` uses MediaWiki AuthManager `action=clientlogin` (obtains a `logintoken`, then POSTs `username`, `password`, `logintoken`, `OATHToken`), decoding `clientlogin.status`: `PASS` → `LoggedIn`, `FAIL` → `Failed` (`reason: "clientlogin-failed"`), `UI` / `REDIRECT` → `NeedsInteraction`, `RESTART` → `Failed` (`reason: "restart"`), other → `Failed` (`reason: "unknown"`).
 - ⬜ `authmanagerinfo` token type (still planned)
 - ⬜ Automatic re-login / retry on auth failure (still planned)
 - ⬜ Cross-wiki / CentralAuth notes (still planned)
 - ⬜ Auto-wire OAuth 1.0a signing into `Wiki.Live` (builder is available, wiring is still planned)
-- ✅ README, ROADMAP and skill updated; tests 107 picked / 105 pass under `blood test --engine vm` (2 pre-existing VM deep-JSON `page_content` failures). New test files: `tokens_tests.blood` (`Wiki.TokensFake`), `auth_tests.blood` (`Wiki.AuthUserFake`, `Wiki.AuthAnonFake`, `Wiki.AuthBlockedFake`, `Wiki.AuthLoginFake`), `oauth_tests.blood` (pure); existing test files updated for `UserBlocked`.
+- ✅ **Default `Wiki.Fake` fixtures** — `meta=userinfo` (anonymous default) and tokens `login`, `csrf`, `patrol` (`test-patrol-token`), `watch` (`test-watch-token`), `rollback` (`test-rollback-token`); unknown token types return an empty token map (so `token(kind)` fails `InvalidToken`).
+- ✅ README, ROADMAP and skill updated; tests 126 picked / 126 pass under `blood test --engine vm` (all passing). New test files: `service_tests.blood` (`Wiki.Fake` fixtures for userinfo/tokens), `tokens_tests.blood` (`Wiki.TokensFake`, `Wiki.TokensAnonFake`), `auth_tests.blood` (`Wiki.AuthUserFake`, `Wiki.AuthAnonFake`, `Wiki.AuthBlockedFake`, `Wiki.AuthNoUserinfoFake`, `Wiki.AuthEmptyQueryFake`, `Wiki.AuthLoginFake`), `oauth_tests.blood` (pure); existing test files updated for `UserBlocked`.
 
 ### OAuth grants (scopes) — OAuth 1.0a and OAuth 2.0
 
@@ -202,5 +205,5 @@ Both OAuth 1.0a and OAuth 2.0 consumers choose from the same set of applicable g
 ## Constraints / notes
 
 - Blood is pre-alpha (0.0.28): expect syntax churn; pin `toolchain` in `package.blood`.
-- Windows native tests need Clang + MSVC; VM is the fallback (deep-JSON `page_content` currently fails in VM — tracked as a Blood issue).
+- Windows native tests need Clang + MSVC; VM is the fallback (all 126 tests pass under `blood test --engine vm`; the earlier two `page_content` failures were a malformed fake fixture and were fixed).
 - Focus on the library; do not copy pywikibot's `scripts/` bot layer — offer examples instead.
