@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="logo.png" alt="wikibot.blood" width="600">
+</p>
+
 # wikibot.blood
 
 A MediaWiki client framework for [Blood](https://github.com/anomalyco/blood), inspired by [pywikibot](https://www.mediawiki.org/wiki/Pywikibot).
