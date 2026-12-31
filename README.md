@@ -48,7 +48,7 @@ Package {
     deps: [
         Dep {
             name: "wikibot.blood"
-            source: .Git { url: "https://github.com/YOU/wikibot.blood", tag: "v0.1.0", path: "wikibot" }
+            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.1.0", path: "wikibot" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
@@ -203,9 +203,15 @@ All derive `@derive(std.Json)`, so you can decode API responses yourself with `s
 | `PageNotFound { title }` | The page does not exist |
 | `InvalidToken` | The edit token is missing or invalid |
 
+## Documentation
+
+- [Wiki](https://github.com/ItsNyoty/wikibot.blood/wiki) — Getting Started, API Reference, Testing, Roadmap
+- [ROADMAP.md](ROADMAP.md) — public roadmap and current status
+- [`skills/wikibot-blood/SKILL.md`](skills/wikibot-blood/SKILL.md) — coding-agent skill
+
 ## Contributing
 
-`wikibot.blood` is a small, beginner-friendly framework. Add an API action in `rest.blood`, a model in `model.blood`, or an error in `lib.blood`, then add a test in `tests/`.
+`wikibot.blood` is a small, beginner-friendly framework. Add an API action in `rest.blood`, a model in `model.blood`, or an error in `lib.blood`, then add a test. Update the wiki and roadmap as you go.
 
 Run:
 
