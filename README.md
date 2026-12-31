@@ -99,6 +99,8 @@ Replace `package.blood` in a fresh `blood new` project with:
 ```rust
 Package {
     name: "mywiki"
+    version: "0.1.0"
+    toolchain: "0.0.28"
     entry: "mywiki.main"
     deps: [
         Dep {
@@ -1068,7 +1070,7 @@ let c = wikibot.blood.commons()       // https://commons.wikimedia.org/w/api.php
 let meta = wikibot.blood.metawiki()   // https://meta.wikimedia.org/w/api.php
 ```
 
-Retries/backoff/`maxlag`/minimum-interval throttling are wired into `Wiki.Live` and `Wiki.LiveConfig`, and the richer error taxonomy (`SpamblacklistError`, `CaptchaError`, `ReadOnly`, `RateLimited`) is mapped in `rest.blood`; see [Configuration, logging and throttling](#configuration-logging-and-throttling-post-10) and [Errors](#errors) below. A shared sliding limiter is available through `wikibot.blood.Wiki.Throttled(limiter)`.
+Retries/backoff/`maxlag`/minimum-interval throttling are wired into `Wiki.Live` and `Wiki.LiveConfig`, and the richer error taxonomy (`SpamblacklistError`, `CaptchaError`, `ReadOnly`, `RateLimited`) is mapped in `rest.blood`; see [Configuration, logging and throttling](#configuration-logging-and-throttling-post-10) and [Error handling](#error-handling) below. A shared sliding limiter is available through `wikibot.blood.Wiki.Throttled(limiter)`.
 
 ## Configuration, logging and throttling (post-1.0)
 
@@ -1304,7 +1306,7 @@ provide { http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, st
 
 The canonical API is a set of plain functions that take a **title string**: `page_content("Title")`, `page_info("Title")`, `page_revisions("Title", 10)`, `edit_page("Title", ...)`, and so on. There is no first-class `Page` object with action methods; the `Page` struct is just a data model you can pass around or decode (it has `Page.new()` and the `Page.label(p)` display helper, returning `"<title> (ns:<ns>)"`). This keeps every call explicit and easy to test with `Wiki.Fake`.
 
-## Errors
+## Error handling
 
 Every function that calls the API `fails { WikiError, std.json.Bad }`. Handle what matters:
 
@@ -1434,7 +1436,7 @@ The suite picks 526 tests under `blood test --engine vm`: all 526 pass. (The ear
 
 The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. `UserInfo` (v0.4) also derives `std.Json` and `std.Eq` and has `wikibot.blood.UserInfo.new()`; `OAuth1Credentials` derives `std.Json` and `std.Eq` and is built as a struct literal (no `.new()`). The v0.6 wikitext models (`Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`, `DiffLine`) are pure data structs that all derive `std.Json` and `std.Eq`; the six scanner models in `wikitext.blood` each have a `.new()` constructor (e.g. `wikibot.blood.Section.new()`), while `DiffLine` has no `.new()`. The v0.7 file models (`wikibot.blood.FileInfo`, `wikibot.blood.FileRevision`, and post-1.0 `wikibot.blood.StashUpload`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor (`wikibot.blood.FileInfo.new()`, `wikibot.blood.FileRevision.new()`, `wikibot.blood.StashUpload.new()`). The v0.8 Wikidata models (`wikibot.blood.Label`, `wikibot.blood.Description`, `wikibot.blood.Alias`, `wikibot.blood.Sitelink`) and the post-1.0 Wikidata models (`wikibot.blood.Item`, `wikibot.blood.Property`, `wikibot.blood.Claim`, `wikibot.blood.SnakSpec`, `wikibot.blood.QualifierPatch`, `wikibot.blood.ReferencePatch`, `wikibot.blood.Lexeme`, `wikibot.blood.Form`, `wikibot.blood.Sense`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor. `wikibot.blood.OAuthGrant` (`grants.blood`) derives `std.Json` and `std.Eq` and has `OAuthGrant.new()` (empty `functions`). `wikibot.blood.WikiConfig` (`config.blood`) derives `std.Json` and `std.Eq` and `WikiConfig.new()` returns the documented defaults; `wikibot.blood.RateLimiter` (`throttle.blood`) derives `std.Eq` and `Copy` and `RateLimiter.new(min_interval_ms)` takes the interval rather than returning an empty value. The v0.9 `wikibot.blood.WikiSite` model (`sites.blood`) derives `std.Json` and `std.Eq` and has `WikiSite.new()`. The v1.0 `wikibot.blood.DumpPage` model (`dump.blood`) derives `std.Json` and `std.Eq` and has `DumpPage.new()`; the SPARQL decode structs `wikibot.blood.SparqlResponse` and `wikibot.blood.SparqlResults` (`sparql.blood`) derive `std.Json` only and have no `.new()`. So you can decode API responses yourself with `std.json.decode`. Model helpers are limited to the `.new()` placeholder constructors (plus `RateLimiter.new(min_interval_ms)` and `WikiConfig.new()` defaults) and the `Page.label(p)` display helper (`"<title> (ns:<ns>)"`) — there are no page-object action methods.
 
-## Errors
+## WikiError variants
 
 `wikibot.blood.WikiError` has 13 variants:
 

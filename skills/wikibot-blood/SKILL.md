@@ -26,6 +26,8 @@ Tests provide `Wiki.TestFake` / `wikibot.blood.Wiki.Fake` (an in-memory fake tha
 ```rust
 Package {
     name: "mywiki"
+    version: "0.1.0"
+    toolchain: "0.0.28"
     entry: "mywiki.main"
     deps: [
         Dep {

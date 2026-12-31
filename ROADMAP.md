@@ -274,7 +274,7 @@ Goal: round out the pywikibot-alike surface with pure offline helpers, Wikisourc
 
 ## Constraints / notes
 
-- Blood is pre-alpha (0.0.28): expect syntax churn; consider pinning `toolchain` in `package.blood` (not set in this repo's manifests yet).
+- Blood is pre-alpha (0.0.28): expect syntax churn; this repo pins `toolchain: "0.0.28"` in `workspace.blood`, and the quick-start consumer manifest pins it in the standalone project's `package.blood` (the field is root-only: use `workspace.blood` when a workspace is present, otherwise root `package.blood`; it cannot live in the member `wikibot/package.blood`).
 - Windows native tests need Clang + MSVC; VM is the fallback (all 526 tests pass under `blood test --engine vm`; the earlier two `page_content` failures were a malformed fake fixture and were fixed).
 - Building on the library: Blood has no `import`/`use`; consumers declare the `Dep` + grants, provide a `Wiki` layer, and prefix every library item with `wikibot.blood.`. Wrappers, own packages on top, custom `Wiki` layers and model wrappers are documented in README and SKILL ("Building on wikibot.blood").
 - Focus on the library; do not copy pywikibot's `scripts/` bot layer — offer examples instead.
