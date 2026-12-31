@@ -9,9 +9,16 @@ layer Wiki.V02Fake: Wiki {
     fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
         if action == "query" {
             if has_param(params, "meta", "tokens") {
+                if (param_value(params, "type") ?? "") == "csrf" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"tokens":{"csrftoken":"tok-fresh"}}}"#,
+                    }
+                }
+                // Unknown token types get an empty `query.tokens` from MediaWiki.
                 return ApiResponse {
                     ok: true,
-                    body: r#"{"query":{"tokens":{"csrftoken":"tok-fresh"}}}"#,
+                    body: r#"{"batchcomplete":true,"query":{"tokens":{}}}"#,
                 }
             }
             if has_param(params, "prop", "info") {

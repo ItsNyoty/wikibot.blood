@@ -21,9 +21,10 @@ pub service Wiki default Wiki.Live {
 pub layer Wiki.Live: Wiki needs { http.Client, std.sys.Env } fails { WikiError } {
     fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
         let base = std.sys.Env.var("WIKI_API_BASE") ?? DEFAULT_API_BASE
+        let user_agent = std.sys.Env.var("WIKI_USER_AGENT") ?? DEFAULT_USER_AGENT
         let url = api_url(base, action, params)
         let req = try {
-            http.ClientRequest.get(url).with_header("User-Agent", "wikibot.blood/0.1.0") ?
+            http.ClientRequest.get(url).with_header("User-Agent", user_agent) ?
         } catch { _ => fail WikiError.ApiError { code: "bad-header", info: "invalid request header" } }
         let resp = try {
             http.Client.execute(req) ?
@@ -39,6 +40,7 @@ pub layer Wiki.Live: Wiki needs { http.Client, std.sys.Env } fails { WikiError }
 
     fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
         let base = std.sys.Env.var("WIKI_API_BASE") ?? DEFAULT_API_BASE
+        let user_agent = std.sys.Env.var("WIKI_USER_AGENT") ?? DEFAULT_USER_AGENT
         let url = api_url(base, action, [])
         let form_body: str = ""
         let i: u64 = 0
@@ -55,7 +57,7 @@ pub layer Wiki.Live: Wiki needs { http.Client, std.sys.Env } fails { WikiError }
         let req = try {
             http.ClientRequest.post(url)
                 .with_header("Content-Type", "application/x-www-form-urlencoded") ?
-                .with_header("User-Agent", "wikibot.blood/0.1.0") ?
+                .with_header("User-Agent", user_agent) ?
                 .with_bytes_body(body_bytes)
         } catch { _ => fail WikiError.ApiError { code: "bad-header", info: "invalid request header" } }
         let resp = try {
@@ -91,9 +93,16 @@ pub layer Wiki.Fake: Wiki {
                         body: r#"{"query":{"tokens":{"logintoken":"test-login-token"}}}"#,
                     }
                 }
+                if token_type == "csrf" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"tokens":{"csrftoken":"test-csrf-token"}}}"#,
+                    }
+                }
+                // MediaWiki answers an unknown token type with an empty `query.tokens`.
                 return ApiResponse {
                     ok: true,
-                    body: r#"{"query":{"tokens":{"csrftoken":"test-csrf-token"}}}"#,
+                    body: r#"{"batchcomplete":true,"query":{"tokens":{}}}"#,
                 }
             }
             // default: page content

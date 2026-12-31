@@ -5,6 +5,11 @@
 /// Override per site with `WIKI_API_BASE` env var.
 pub const DEFAULT_API_BASE: str = "https://en.wikipedia.org/w/api.php"
 
+/// Default User-Agent sent by `Wiki.Live`: name, version and contact, as
+/// Wikimedia's User-Agent policy asks for.
+/// Override per bot with the `WIKI_USER_AGENT` env var.
+pub const DEFAULT_USER_AGENT: str = "wikibot.blood/0.2.0 (https://github.com/ItsNyoty/wikibot.blood)"
+
 /// MediaWiki API version this framework targets.
 pub const API_VERSION: str = "1.15"
 
