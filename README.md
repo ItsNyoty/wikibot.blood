@@ -16,7 +16,12 @@ Pywikibot is powerful but has a steep learning curve: you juggle `Site`, `Page`,
 |---|---|
 | Read a page's wikitext | `page_content("Main Page")` |
 | Edit an existing page | `edit_page("Title", "new text", "fix typo")` |
+| Edit with options (minor, watch, section, sectiontitle, baserevid) | `edit_page_with("Title", "new text", options)` |
 | Create a new page | `create_page("Title", "text", "new page")` |
+| Create a new page with options | `create_page_with("Title", "text", options)` |
+| Check whether a page exists / is a redirect / its size | `page_info("Title")` |
+| List a page's revision history | `page_revisions("Title", 10)` |
+| See an HTML diff between two revisions | `diff_revisions(from_revid, to_revid)` |
 | Log in as a user | `login(.User { username, password })` |
 | Log in as a bot | `login(.Bot { username: "User@botname", bot_password })` |
 | Inspect a site | `site_info()` |
@@ -48,7 +53,7 @@ Package {
     deps: [
         Dep {
             name: "wikibot.blood"
-            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.1.0", path: "wikibot" }
+            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.2.0", path: "wikibot" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
@@ -83,7 +88,7 @@ let content = page_content("Blood (programming language)") ?
 std.sys.Stdio.write_out(content.text.to_str()? as [u8]) ?
 ```
 
-If the page does not exist, `page_content` fails with `WikiError.PageNotFound`.
+If the page does not exist, `page_content` fails with `WikiError.PageNotFound`; an invalid title fails with `WikiError.InvalidTitle { title }`. `Wiki.request` builds its query string with `api_url`, which percent-encodes query keys and values (via `std.url.encode_component`), so titles containing `&`, `#`, `+`, spaces or non-ASCII text work.
 
 ## Logging in
 
@@ -122,20 +127,114 @@ Both forms use the same `action=login` endpoint; only the credentials differ.
 
 ## Editing a page
 
-Editing needs a logged-in session (see above). The framework fetches a fresh `csrftoken` for you:
+Editing needs a logged-in session (see above). The framework fetches a fresh `csrftoken` for you. Edits are sent as form-encoded POSTs via `Wiki.request_post("edit", ...)`, because MediaWiki rejects `action=edit` over GET (`Wiki.request` is GET only; `login` also uses `request_post`). This applies to `edit_page`, `edit_page_with`, `create_page` and `create_page_with`:
 
 ```rust
 let updated = edit_page("My sandbox", "Hello from wikibot.blood!", "test edit") ?
 // updated.revid is the new revision id
 ```
 
+`edit_page(title, text, summary)` is a simple wrapper around `edit_page_with`. It still returns a `PageContent`, so existing code keeps working.
+
+### Editing with options
+
+For minor edits, bot flags, watchlisting, section edits, or conflict detection, use `edit_page_with` with an `EditOptions` struct. Start from `EditOptions.new()` and set only the fields you need:
+
+```rust
+let opts = EditOptions.new()
+opts.summary = "fix typo"
+opts.minor = true
+opts.watch = .Some(true)            // Some(true) = watch, Some(false) = unwatch, None = no change
+// opts.section = .Some("new")
+// opts.sectiontitle = .Some("New section")  // title for a new section (with section = Some("new"))
+opts.baserevid = .Some(content.revid)  // fail with EditConflict if the page changed since you read it
+
+let outcome = edit_page_with("My sandbox", "Hello from wikibot.blood!", opts) ?
+// outcome.pageid, outcome.title, outcome.oldrevid, outcome.newrevid
+// outcome.result is "Success" or "NoChange"
+```
+
+`EditOptions` fields (the defaults do nothing extra):
+
+| Field | Default | Meaning |
+|---|---|---|
+| `summary` | `""` | Edit summary shown in page history |
+| `minor` | `false` | Mark the edit as minor (`minor`) |
+| `bot` | `false` | Mark the edit as a bot edit (`bot`) |
+| `watch` | `None` | `Some(true)` adds to watchlist, `Some(false)` removes it |
+| `section` | `None` | Section number to edit; `text` is then that section's content |
+| `sectiontitle` | `None` | Title for a new section (use with `section = Some("new")`) |
+| `baserevid` | `None` | Base revision id for conflict detection (`baserevid`) |
+| `content_model` | `None` | Content model, e.g. `wikitext` or `json` |
+
+`edit_page_with` retries **once** automatically if MediaWiki rejects the token (`badtoken`): it fetches a fresh token and submits again. If the page changed underneath you (`editconflict`), the call fails with `WikiError.EditConflict`.
+
+When you submit the same text that is already on the page (for example with a non-minor edit), MediaWiki may answer `{"edit":{"result":"Success","nochange":true,...}}` with no `newrevid`. The library maps `nochange: true` to `EditOutcome.result == "NoChange"` and `newrevid == 0`. `EditOutcome.title` uses the title returned by the server when present, falling back to the title you passed in.
+
 ## Creating a page
 
-`create_page` sends `createonly`, so MediaWiki refuses if the title already exists:
+`create_page` sends `createonly=1`, so MediaWiki refuses if the title already exists:
 
 ```rust
 let created = create_page("My new page", "Welcome!", "new page") ?
 ```
+
+`create_page(title, text, summary)` is the simple wrapper, matching `edit_page`. For options, use `create_page_with` — it takes the same `EditOptions`, sends `createonly=1`, retries once on `badtoken`, and returns an `EditOutcome`:
+
+```rust
+let opts = EditOptions.new()
+opts.summary = "new page"
+opts.watch = .Some(true)
+
+let created = create_page_with("My new page", "Welcome!", opts) ?
+```
+
+## Page info
+
+`page_info(title)` asks MediaWiki for basic facts about a page (`prop=info`). It does **not** fail for a missing or invalid page — check `exists` instead (`exists` is true only when `pageid > 0` and the page is neither missing nor invalid):
+
+```rust
+let info = page_info("Blood (programming language)") ?
+if info.exists {
+    std.sys.Stdio.write_out("size: ${info.size} bytes, last rev ${info.lastrevid}\n".to_str()? as [u8]) ?
+} else {
+    std.sys.Stdio.eprintln("page does not exist")?
+}
+```
+
+`PageInfo` fields: `pageid`, `ns`, `title`, `exists`, `is_redirect`, `size` (bytes — prefers MediaWiki's `length` field, falling back to `size`), `lastrevid`, `contentmodel`.
+
+## Revision history
+
+`page_revisions(title, limit)` returns up to `limit` revisions, **newest first**. `limit` is clamped to `1..=500` (MediaWiki's per-request cap for anonymous callers):
+
+```rust
+let revisions = page_revisions("Blood (programming language)", 5) ?
+let i: u64 = 0
+loop (i: u64 = i) {
+    if i >= revisions.len() { break }
+    match revisions.get_cloned(i) {
+        .Some(r) => std.sys.Stdio.eprintln("${r.revid} by ${r.user}: ${r.comment}")?,
+        .None => (),
+    }
+    continue(i + 1)
+}
+```
+
+Each `Revision` has `revid`, `parentid`, `user`, `timestamp`, and `comment`. Like `page_content`, `page_revisions` fails with `WikiError.PageNotFound` for a missing page and `WikiError.InvalidTitle { title }` for an invalid title.
+
+## Diffs
+
+`diff_revisions(from_revid, to_revid)` calls `action=compare` and returns the diff as an HTML fragment:
+
+```rust
+let html = diff_revisions(12345, 12346) ?
+std.sys.Stdio.write_out(html.to_str()? as [u8]) ?
+```
+
+## API shapes: title-string helpers
+
+The canonical API is a set of plain functions that take a **title string**: `page_content("Title")`, `page_info("Title")`, `page_revisions("Title", 10)`, `edit_page("Title", ...)`, and so on. There is no first-class `Page` object with methods; the `Page` struct is just a data model you can pass around or decode. This keeps every call explicit and easy to test with `Wiki.Fake`.
 
 ## Errors
 
@@ -147,27 +246,28 @@ match page_content("No such page xyzzy") {
     .Err(e) => match e {
         WikiError.PageNotFound { title } => std.sys.Stdio.eprintln("missing: $title")?,
         WikiError.ApiError { code, info } => std.sys.Stdio.eprintln("api $code: $info")?,
+        WikiError.EditConflict => std.sys.Stdio.eprintln("the page changed; re-read it and try again")?,
         e => std.sys.Stdio.eprintln("error: $e")?,
     },
 }
 ```
 
+How API errors are handled:
+
+- **MediaWiki `{"error":{"code","info"}}` responses** are decoded and returned as `WikiError.ApiError { code, info }`. Every action goes through this decoding (`decode_body`), so you rarely see raw JSON errors.
+- **Edit conflicts** (`editconflict`, e.g. when `baserevid` is stale) become `WikiError.EditConflict`.
+- **`badtoken`** (a stale or rejected CSRF token) is retried **once** automatically with a fresh token before failing.
+- **Missing or invalid pages**: `page_content` and `page_revisions` fail with `WikiError.PageNotFound` for a page with `missing: true` and `WikiError.InvalidTitle { title }` for `invalid: true`; `page_info` instead returns `exists: false` for either.
+
+If you need to inspect an error body yourself, `api_error_of(body)` returns `Option<ApiErrorObject>` (with `code` and `info`).
+
 ## Testing without a wiki
 
-Use `Wiki.Fake` and register canned responses so your tests never touch the network:
+Provide `Wiki.Fake`; it dispatches canned responses by action, so no network and no account are needed:
 
 ```rust
-test "page_content decodes a real API response" {
+test "page_content reads wikitext" {
     provide { Wiki.Fake } {
-        Wiki.Fake.with_fixture("query", [
-            ("titles", "Main Page"),
-            ("prop", "revisions"),
-            ("rvprop", "content|ids|timestamp|user|comment"),
-            ("rvslots", "main"),
-        ], ApiResponse {
-            ok: true,
-            body: r#"{"batchcomplete":"","query":{"pages":[{"pageid":1,"title":"Main Page","revisions":[{"revid":123,"user":"Example","timestamp":"2024-01-01T00:00:00Z","comment":"","slots":{"main":{"content":"Hello world"}}}]}}}"#,
-        }) ?
         let content = page_content("Main Page") ?
         assert content.title == "Main Page"
         assert content.text == "Hello world"
@@ -175,20 +275,38 @@ test "page_content decodes a real API response" {
 }
 ```
 
-`Wiki.Fake.with_fixture(action, params, response)` registers a canned response keyed by the exact action and query params. If a request matches no fixture, it fails with `WikiError.ApiError { code: "no-fixture", .. }`.
+`Wiki.Fake` handles: `query` siteinfo, `query` tokens (`login` and `csrf`), `query` page content, `request_post("login", ...)` (PASS / FAIL / UI based on `lgname`), and `request_post("edit", ...)`.
+
+For finer control (errors, `badtoken`, edit conflicts, specific option checks), define your own layer implementing `Wiki`:
+
+```rust
+layer Wiki.MyFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        // return ApiResponse { ok: true, body: "..." } for the actions you need
+    }
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        // edits and login arrive here
+    }
+}
+```
+
+Then `provide { Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks.
 
 ## Models
 
 | Model | What it holds |
 |---|---|
-| `Page` | `pageid`, `ns`, `title` |
+| `Page` | `pageid`, `ns`, `title` (data model only — no page-object methods) |
 | `PageContent` | `pageid`, `title`, `revid`, `text` (the wikitext) |
+| `PageInfo` | `pageid`, `ns`, `title`, `exists`, `is_redirect`, `size`, `lastrevid`, `contentmodel` |
 | `Revision` | `revid`, `parentid`, `user`, `timestamp`, `comment` |
+| `EditOptions` | `summary`, `minor`, `bot`, `watch`, `section`, `sectiontitle`, `baserevid`, `content_model` |
+| `EditOutcome` | `pageid`, `title`, `oldrevid`, `newrevid`, `result` (`"Success"` or `"NoChange"`; MediaWiki `nochange: true` maps to `"NoChange"` with `newrevid == 0`) |
 | `User` | `name`, `id`, `groups` |
 | `SiteInfo` | `sitename`, `server`, `wikiid`, `generator` |
 | `EditToken` | `token` (the edit/csrf token) |
 
-All derive `@derive(std.Json)`, so you can decode API responses yourself with `std.json.decode`.
+`PageInfo` and `EditOutcome` derive `std.Json`, and every model has a `.new()` constructor for building an empty value. So you can decode API responses yourself with `std.json.decode`.
 
 ## Errors
 

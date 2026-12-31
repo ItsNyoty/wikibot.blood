@@ -1,0 +1,376 @@
+// Tests for the v0.2 "solid core" features:
+// API error parsing, edit options, badtoken retry, edit conflicts,
+// page_info, page_revisions and diff_revisions.
+
+/// A fake `Wiki` layer covering the v0.2 responses, dispatched by action/params.
+/// Edits are handled in `request_post` only, so tests would fail if `edit_impl`
+/// ever sent an edit over GET.
+layer Wiki.V02Fake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" {
+            if has_param(params, "meta", "tokens") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"tokens":{"csrftoken":"tok-fresh"}}}"#,
+                }
+            }
+            if has_param(params, "prop", "info") {
+                if has_param(params, "titles", "MissingPage") {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"pages":[{"pageid":0,"ns":0,"title":"MissingPage","missing":true}]}}"#,
+                    }
+                }
+                if has_param(params, "titles", "RedirectPage") {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"pages":[{"pageid":11,"ns":0,"title":"RedirectPage","redirect":true,"length":50,"lastrevid":5,"contentmodel":"wikitext"}]}}"#,
+                    }
+                }
+                if has_param(params, "titles", "InvalidPage[]") {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"pages":[{"pageid":0,"ns":0,"title":"InvalidPage[]","invalid":true,"invalidreason":"badtitle"}]}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"pages":[{"pageid":10,"ns":0,"title":"InfoPage","contentmodel":"wikitext","lastrevid":77,"length":1234}]}}"#,
+                }
+            }
+            if has_param(params, "prop", "revisions") {
+                if has_param(params, "rvslots", "main") {
+                    if has_param(params, "titles", "MissingPage") {
+                        return ApiResponse {
+                            ok: true,
+                            body: r#"{"query":{"pages":[{"pageid":0,"ns":0,"title":"MissingPage","missing":true}]}}"#,
+                        }
+                    }
+                    if has_param(params, "titles", "InvalidPage[]") {
+                        return ApiResponse {
+                            ok: true,
+                            body: r#"{"query":{"pages":[{"pageid":0,"ns":0,"title":"InvalidPage[]","invalid":true,"invalidreason":"badtitle"}]}}"#,
+                        }
+                    }
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"pages":[{"pageid":1,"title":"Main Page","revisions":[{"revid":42,"user":"Example","timestamp":"2024-01-01T00:00:00Z","comment":"","slots":{"main":{"content":"Hello world"}}}]}}]}"#,
+                    }
+                }
+                if has_param(params, "titles", "MissingPage") {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"pages":[{"pageid":0,"ns":0,"title":"MissingPage","missing":true}]}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"pages":[{"pageid":10,"title":"RevPage","revisions":[{"revid":77,"parentid":76,"user":"Alice","timestamp":"2024-02-01T00:00:00Z","comment":"newest"},{"revid":76,"parentid":75,"user":"Bob","timestamp":"2024-01-01T00:00:00Z","comment":"older"}]}]}}"#,
+                }
+            }
+        }
+        if action == "compare" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"compare":{"fromrevid":76,"torevid":77,"body":"<table><tr><td>diff</td></tr></table>"}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "edit" {
+            if has_param(params, "title", "ErrorPage") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"permissiondenied","info":"You do not have permission."}}"#,
+                }
+            }
+            if has_param(params, "title", "ConflictPage") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"editconflict","info":"Edit conflict."}}"#,
+                }
+            }
+            if has_param(params, "title", "BadTokenPage") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"badtoken","info":"Invalid CSRF token."}}"#,
+                }
+            }
+            if has_param(params, "title", "OptionsPage") {
+                let has_all =
+                    has_param(params, "minor", "1") &&
+                    has_param(params, "bot", "1") &&
+                    has_param(params, "watchlist", "watch") &&
+                    has_param(params, "section", "2") &&
+                    has_param(params, "sectiontitle", "New section") &&
+                    has_param(params, "baserevid", "77") &&
+                    has_param(params, "contentmodel", "wikitext")
+                if !has_all {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"error":{"code":"missing-option","info":"expected option was not sent"}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"edit":{"pageid":10,"title":"OptionsPage","newrevid":101,"oldrevid":77,"result":"Success"}}"#,
+                }
+            }
+            if has_param(params, "title", "WatchUnwatchPage") {
+                let ok = has_param(params, "watchlist", "unwatch") &&
+                    !has_param(params, "minor", "1") &&
+                    !has_param(params, "bot", "1")
+                if !ok {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"error":{"code":"missing-option","info":"expected unwatch without minor/bot"}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"edit":{"pageid":12,"title":"WatchUnwatchPage","newrevid":88,"oldrevid":87,"result":"Success"}}"#,
+                }
+            }
+            if has_param(params, "title", "CreateOnlyPage") {
+                if !has_param(params, "createonly", "1") {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"error":{"code":"missing-option","info":"createonly was not sent"}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"edit":{"pageid":13,"title":"CreateOnlyPage","newrevid":201,"result":"Success"}}"#,
+                }
+            }
+            if has_param(params, "title", "NoChangePage") {
+                // MediaWiki reports a no-op edit as result Success + nochange true, with no revids.
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"edit":{"pageid":10,"title":"NoChangePage","result":"Success","nochange":true}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"edit":{"pageid":1,"title":"Main Page","newrevid":43,"oldrevid":42,"result":"Success"}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for post $action" }
+    }
+}
+
+/// Returns a short label for the error an edit raises (or "ok").
+fn edit_error_code(title: str) -> str needs { Wiki } {
+    try {
+        let _ = edit_page_with(title, "x", EditOptions.new()) ?
+        "ok"
+    } catch {
+        WikiError.ApiError { code, .. } => code.clone(),
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Returns a short label for the error `page_content` raises (or "ok").
+fn content_error_code(title: str) -> str needs { Wiki } {
+    try {
+        let _ = page_content(title) ?
+        "ok"
+    } catch {
+        WikiError.ApiError { code, .. } => code.clone(),
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Returns a short label for the error `page_revisions` raises (or "ok").
+fn revisions_error_code(title: str) -> str needs { Wiki } {
+    try {
+        let _ = page_revisions(title, 5) ?
+        "ok"
+    } catch {
+        WikiError.ApiError { code, .. } => code.clone(),
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+test "edit surfaces a wiki API error as WikiError.ApiError" {
+    provide { Wiki.V02Fake } {
+        assert edit_error_code("ErrorPage") == "permissiondenied"
+    }
+}
+
+test "edit maps an edit conflict to WikiError.EditConflict" {
+    provide { Wiki.V02Fake } {
+        assert edit_error_code("ConflictPage") == "editconflict"
+    }
+}
+
+test "edit retries once on badtoken and surfaces the retry error" {
+    provide { Wiki.V02Fake } {
+        assert edit_error_code("BadTokenPage") == "badtoken"
+    }
+}
+
+test "edit_page_with sends all edit options" {
+    provide { Wiki.V02Fake } {
+        let opts = EditOptions.new()
+        opts.summary = "with options"
+        opts.minor = true
+        opts.bot = true
+        opts.watch = .Some(true)
+        opts.section = .Some("2")
+        opts.sectiontitle = .Some("New section")
+        opts.baserevid = .Some(77)
+        opts.content_model = .Some("wikitext")
+        let outcome = edit_page_with("OptionsPage", "new section text", opts) ?
+        assert outcome.newrevid == 101
+        assert outcome.oldrevid == 77
+        assert outcome.result == "Success"
+    }
+}
+
+test "edit_page_with watch=false sends unwatch and omits false flags" {
+    provide { Wiki.V02Fake } {
+        let opts = EditOptions.new()
+        opts.watch = .Some(false)
+        let outcome = edit_page_with("WatchUnwatchPage", "t", opts) ?
+        assert outcome.newrevid == 88
+    }
+}
+
+test "create_page_with sends createonly" {
+    provide { Wiki.V02Fake } {
+        let outcome = create_page_with("CreateOnlyPage", "hello", EditOptions.new()) ?
+        assert outcome.newrevid == 201
+        assert outcome.pageid == 13
+    }
+}
+
+test "edit reports NoChange from the real MediaWiki shape" {
+    provide { Wiki.V02Fake } {
+        let outcome = edit_page_with("NoChangePage", "same", EditOptions.new()) ?
+        assert outcome.result == "NoChange"
+        assert outcome.newrevid == 0
+    }
+}
+
+test "page_info reports page metadata" {
+    provide { Wiki.V02Fake } {
+        let info = page_info("InfoPage") ?
+        assert info.pageid == 10
+        assert info.exists
+        assert !info.is_redirect
+        assert info.size == 1234
+        assert info.lastrevid == 77
+        assert info.contentmodel == "wikitext"
+    }
+}
+
+test "page_info reports a missing page" {
+    provide { Wiki.V02Fake } {
+        let info = page_info("MissingPage") ?
+        assert !info.exists
+        assert info.pageid == 0
+    }
+}
+
+test "page_info reports a redirect and an invalid title" {
+    provide { Wiki.V02Fake } {
+        let redirect = page_info("RedirectPage") ?
+        assert redirect.exists
+        assert redirect.is_redirect
+        assert redirect.size == 50
+        let invalid = page_info("InvalidPage[]") ?
+        assert !invalid.exists
+    }
+}
+
+test "page_content fails PageNotFound for a missing page" {
+    provide { Wiki.V02Fake } {
+        assert content_error_code("MissingPage") == "pagenotfound"
+    }
+}
+
+test "page_content fails InvalidTitle for an invalid title" {
+    provide { Wiki.V02Fake } {
+        assert content_error_code("InvalidPage[]") == "invalidtitle"
+    }
+}
+
+test "page_revisions fails PageNotFound for a missing page" {
+    provide { Wiki.V02Fake } {
+        assert revisions_error_code("MissingPage") == "pagenotfound"
+    }
+}
+
+test "page_revisions lists newest first" {
+    provide { Wiki.V02Fake } {
+        let revs = page_revisions("RevPage", 2) ?
+        assert revs.len() == 2
+        assert revs[0].revid == 77
+        assert revs[0].user == "Alice"
+        assert revs[0].comment == "newest"
+        assert revs[1].revid == 76
+    }
+}
+
+test "diff_revisions returns the HTML diff" {
+    provide { Wiki.V02Fake } {
+        let html = diff_revisions(76, 77) ?
+        assert html.contains("diff")
+    }
+}
+
+test "api_url percent-encodes query values" {
+    let url = api_url("https://example.org/w/api.php", "query", [
+        ("titles", "AT&T"),
+    ])
+    assert url.contains("titles=AT%26T")
+}
+
+test "api_error_of finds an error object" {
+    match api_error_of(r#"{"error":{"code":"boom","info":"bad"}}"#) {
+        .Some(e) => {
+            assert e.code == "boom"
+            assert e.info == "bad"
+        },
+        .None => fail WikiError.ApiError { code: "test", info: "expected an error" },
+    }
+}
+
+test "api_error_of falls back to the errors array" {
+    match api_error_of(r#"{"errors":[{"code":"boom","info":"bad"}]}"#) {
+        .Some(e) => assert e.code == "boom",
+        .None => fail WikiError.ApiError { code: "test", info: "expected an error" },
+    }
+}
+
+test "api_error_of returns None for invalid JSON or a normal response" {
+    assert api_error_of("not json").is_none()
+    match api_error_of(r#"{"query":{"pages":[]}}"#) {
+        .Some(_) => fail WikiError.ApiError { code: "test", info: "unexpected error" },
+        .None => assert true,
+    }
+}

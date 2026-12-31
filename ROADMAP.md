@@ -9,11 +9,11 @@ Repo: https://github.com/ItsNyoty/wikibot.blood · Wiki: https://github.com/ItsN
 - Small, composable helpers over the `Wiki` service (GET + form POST).
 - Track Blood pre-alpha (0.0.28) — no back-compat guarantees before 1.0.
 
-**Status legend:** ✅ done · 🟡 partial · ⬜ todo
+**Current version:** 0.2.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
 
 ---
 
-## v0.1.0 — Current (shipped)
+## v0.1.0 — Shipped
 
 - ✅ `Wiki` service (`Wiki.Live` HTTP, `Wiki.Fake` canned) + `request` (GET) and `request_post` (POST form)
 - ✅ `site_info`, `page_content`, `edit_page`, `create_page`
@@ -21,28 +21,31 @@ Repo: https://github.com/ItsNyoty/wikibot.blood · Wiki: https://github.com/ItsN
 - ✅ `LoginMethod`, `LoginResult`, `WikiError`
 - ✅ Models: `Page`, `PageContent`, `Revision`, `User`, `SiteInfo`, `EditToken`
 - ✅ README, `skills/wikibot-blood/SKILL.md`, tests (22/24 VM)
-- 🟡 Session cookies not persisted (cookie jar missing)
-- 🟡 API-level errors not mapped to `WikiError.ApiError`
+- 🟡 Session cookies not persisted (cookie jar missing) — carried into v0.4
+- 🟡 API-level errors not mapped to `WikiError.ApiError` — fixed in v0.2
 
 ---
 
-## v0.2 — Solid core (next)
+## v0.2.0 — Solid core (shipped, current)
 
 Goal: make read/edit reliable and useful on real wikis.
 
-- ⬜ **API error parsing** — decode `{"error":{"code","info"}}` → `WikiError.ApiError { code, info }`
-- ⬜ **Edit options** — minor edit, bot flag, watch/unwatch, section, `basetimestamp`/`baserevid` (conflict detection), content model
-- ⬜ **Revision history** — `page_revisions(title, limit)`, latest revid, diff helper
-- ⬜ **Page info** — `page_info(title)` (exists, missing, redirect target, namespace, size, pageid)
-- ⬜ **Retry on `badtoken` / edit conflict** (re-fetch token once)
-- ⬜ **`nochange` / `missing` / `invalid` parsing**
-- ⬜ Decide and document the API shape: title-string helpers vs a first-class `Page` object
+- ✅ **API error parsing** — `decode_body` decodes `{"error":{"code","info"}}` → `WikiError.ApiError { code, info }`; every action uses it. `api_error_of(body)` and `ApiErrorObject` / `ApiErrorEnvelope` are public.
+- ✅ **Edit options** — `EditOptions` + `edit_page_with` / `create_page_with`: minor edit, bot flag, watch/unwatch, section, `sectiontitle` (with `section = Some("new")`), `baserevid` (conflict detection), content model. `edit_page` / `create_page` remain as simple wrappers; `create_page` / `create_page_with` send `createonly=1`.
+- ✅ **Edits via POST** — `edit_page`, `edit_page_with`, `create_page`, `create_page_with` send `action=edit` as a form-encoded POST through `Wiki.request_post` (MediaWiki rejects edit over GET; `Wiki.request` is GET only, and `login` also uses `request_post`).
+- ✅ **Revision history** — `page_revisions(title, limit)` (newest first, `limit` clamped to `1..=500`) and `diff_revisions(from_revid, to_revid)` (HTML diff via `action=compare`).
+- ✅ **Page info** — `page_info(title)` returns `PageInfo` (`exists`, `is_redirect`, namespace, size, pageid, lastrevid, contentmodel); `size` prefers MediaWiki's `length` field with `size` fallback.
+- ✅ **Retry on `badtoken` / edit conflict** — `badtoken` re-fetches the token and retries once; `editconflict` surfaces as `WikiError.EditConflict`.
+- ✅ **`nochange` / `missing` / `invalid` parsing** — `EditResult` carries `nochange` and `title`; `nochange: true` maps to `EditOutcome.result == "NoChange"` with `newrevid == 0`, and `EditOutcome.title` uses the server title when present. `page_content` / `page_revisions` return `PageNotFound` for `missing: true` and `InvalidTitle` for `invalid: true`; `page_info` returns `exists: false` for either (true only when `pageid > 0`).
+- ✅ **URL encoding** — `api_url` percent-encodes query keys and values via `std.url.encode_component`, so titles with `&`, `#`, `+`, spaces or non-ASCII text work.
+- ✅ **API shape decided** — title-string helper functions (`page_content("Title")`, `edit_page("Title", ...)`, `page_info("Title")`, …) are the canonical API. The `Page` struct is a plain data model with no first-class page-object methods. Documented in README.
+- ✅ README updated (edit options, page info, revisions, diffs, error mapping); tests 43 picked / 41 pass under `blood test --engine vm` (2 pre-existing VM deep-JSON `page_content` failures)
 
-**Acceptance:** editing with options works; conflict surfaces as `WikiError.EditConflict`; history listing works against `Wiki.Fake`.
+**Acceptance:** editing with options works; conflict surfaces as `WikiError.EditConflict`; history listing works against `Wiki.Fake`. ✅
 
 ---
 
-## v0.3 — Queries & listings
+## v0.3 — Queries & listings (planned)
 
 Goal: let users find and enumerate content.
 
@@ -58,7 +61,7 @@ Goal: let users find and enumerate content.
 
 ---
 
-## v0.4 — Auth & session
+## v0.4 — Auth & session (planned)
 
 Goal: real authenticated bots.
 
@@ -73,7 +76,7 @@ Goal: real authenticated bots.
 
 ---
 
-## v0.5 — Page management & moderation
+## v0.5 — Page management & moderation (planned)
 
 - ⬜ `delete_page`, `undelete_page`
 - ⬜ `move_page` (with redirect option), `rename`
@@ -84,7 +87,7 @@ Goal: real authenticated bots.
 
 ---
 
-## v0.6 — Wikitext toolkit
+## v0.6 — Wikitext toolkit (planned)
 
 - ⬜ Parse wikitext into `Link`, `Template`, `Category`, `Section`, `Parameter`
 - ⬜ Section extraction/replacement
@@ -93,7 +96,7 @@ Goal: real authenticated bots.
 
 ---
 
-## v0.7 — Files & Commons
+## v0.7 — Files & Commons (planned)
 
 - ⬜ `FilePage`, `file_info` (size, mime, sha1, url, metadata)
 - ⬜ Upload, chunked upload, stash, rotate, overwrite
@@ -101,7 +104,7 @@ Goal: real authenticated bots.
 
 ---
 
-## v0.8 — Wikidata / Lexemes
+## v0.8 — Wikidata / Lexemes (planned)
 
 - ⬜ `Item`, `Property`, `Lexeme`, `Form`, `Sense`
 - ⬜ Claims: add/remove/change, qualifiers, references, ranks
@@ -110,7 +113,7 @@ Goal: real authenticated bots.
 
 ---
 
-## v0.9 — Reliability & scale
+## v0.9 — Reliability & scale (planned)
 
 - ⬜ `maxlag`, retry/backoff, throttling/rate limiting
 - ⬜ Multi-site / family objects (replace the single `WIKI_API_BASE` assumption)
@@ -119,7 +122,7 @@ Goal: real authenticated bots.
 
 ---
 
-## v1.0 — Parity & polish
+## v1.0 — Parity & polish (planned)
 
 - ⬜ Timestamps, hashing/simhash, dump reading (`XmlDumpPageGenerator`)
 - ⬜ ProofreadPage (Wikisource)

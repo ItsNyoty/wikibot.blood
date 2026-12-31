@@ -31,16 +31,22 @@ layer Wiki.TestFake: Wiki {
                 body: r#"{"query":{"pages":[{"pageid":1,"title":"Main Page","revisions":[{"revid":42,"user":"Example","timestamp":"2024-01-01T00:00:00Z","comment":"","slots":{"main":{"content":"Hello world"}}}]}}}"#,
             }
         }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
         if action == "edit" {
+            if has_param(params, "title", "New Page") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"edit":{"pageid":1,"title":"New Page","newrevid":43,"result":"Success"}}"#,
+                }
+            }
             return ApiResponse {
                 ok: true,
                 body: r#"{"edit":{"pageid":1,"title":"Main Page","newrevid":43,"oldrevid":42,"result":"Success"}}"#,
             }
         }
-        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
-    }
-
-    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
         if action == "login" {
             let lgname = param_value(params, "lgname") ?? ""
             let lgtoken = param_value(params, "lgtoken") ?? ""

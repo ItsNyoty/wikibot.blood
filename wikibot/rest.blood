@@ -8,7 +8,7 @@ pub fn site_info() -> SiteInfo needs { Wiki } fails { WikiError, std.json.Bad } 
         ("meta", "siteinfo"),
         ("siprop", "general"),
     ]) ?
-    let parsed: ApiQuery = std.json.decode(resp.body) ?
+    let parsed: ApiQuery = decode_body<ApiQuery>(resp.body) ?
     let .Some(info) = parsed.query.siteinfo else {
         fail WikiError.ApiError { code: "no-siteinfo", info: "response has no siteinfo" }
     }
@@ -23,11 +23,17 @@ pub fn page_content(title: str) -> PageContent needs { Wiki } fails { WikiError,
         ("rvprop", "content|ids|timestamp|user|comment"),
         ("rvslots", "main"),
     ]) ?
-    let parsed: ApiQuery = std.json.decode(resp.body) ?
+    let parsed: ApiQuery = decode_body<ApiQuery>(resp.body) ?
     let .Some(pages) = parsed.query.pages else {
         fail WikiError.PageNotFound { title: title.clone() }
     }
     let page = first_page(pages) ?
+    if page.invalid ?? false {
+        fail WikiError.InvalidTitle { title: title.clone() }
+    }
+    if page.missing ?? false {
+        fail WikiError.PageNotFound { title: title.clone() }
+    }
     let .Some(revisions) = page.revisions else {
         fail WikiError.ApiError { code: "no-revisions", info: "page has no revisions" }
     }
@@ -53,7 +59,7 @@ pub fn edit_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad 
         ("meta", "tokens"),
         ("type", "edit"),
     ]) ?
-    let parsed: ApiTokens = std.json.decode(resp.body) ?
+    let parsed: ApiTokens = decode_body<ApiTokens>(resp.body) ?
     let token = parsed.query.tokens.csrftoken
     if token.is_empty() || token == "+\\" {
         fail WikiError.InvalidToken
@@ -67,7 +73,7 @@ pub fn login_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad
         ("meta", "tokens"),
         ("type", "login"),
     ]) ?
-    let parsed: ApiTokens = std.json.decode(resp.body) ?
+    let parsed: ApiTokens = decode_body<ApiTokens>(resp.body) ?
     let token = parsed.query.tokens.logintoken ?? ""
     if token.is_empty() {
         fail WikiError.InvalidToken
@@ -115,9 +121,8 @@ pub fn login(method: LoginMethod) -> LoginResult needs { Wiki } fails { WikiErro
         ("lgname", lgname),
         ("lgpassword", lgpassword),
         ("lgtoken", lgtoken),
-        ("format", "json"),
     ]) ?
-    let parsed: ApiLogin = std.json.decode(resp.body) ?
+    let parsed: ApiLogin = decode_body<ApiLogin>(resp.body) ?
     let .Some(login) = parsed.login else {
         fail WikiError.ApiError { code: "no-login-result", info: "response has no login object" }
     }
@@ -138,40 +143,241 @@ pub fn login(method: LoginMethod) -> LoginResult needs { Wiki } fails { WikiErro
     }
 }
 
-/// Edits a page: fetches a token, then calls `action=edit`.
-pub fn edit_page(title: str, text: str, summary: str) -> PageContent needs { Wiki } fails { WikiError, std.json.Bad } {
-    let token = edit_token() ?
-    let resp = Wiki.request("edit", [
+// ----- Edit options and retry -----
+
+/// Builds the form parameters for an edit request from `options`.
+fn build_edit_params(title: str, text: str, options: EditOptions, token: str, create_only: bool) -> Vec<(str, str)> {
+    let params: Vec<(str, str)> = [
         ("title", title.clone()),
         ("text", text.clone()),
-        ("summary", summary.clone()),
-        ("token", token.token),
-    ]) ?
-    let parsed: ApiEdit = std.json.decode(resp.body) ?
+        ("summary", options.summary.clone()),
+        ("token", token.clone()),
+    ]
+    if options.minor { params.push(("minor", "1")) }
+    if options.bot { params.push(("bot", "1")) }
+    match options.watch {
+        .Some(true) => params.push(("watchlist", "watch")),
+        .Some(false) => params.push(("watchlist", "unwatch")),
+        .None => (),
+    }
+    match options.section {
+        .Some(section) => params.push(("section", section.clone())),
+        .None => (),
+    }
+    match options.sectiontitle {
+        .Some(sectiontitle) => params.push(("sectiontitle", sectiontitle.clone())),
+        .None => (),
+    }
+    match options.baserevid {
+        .Some(revid) => params.push(("baserevid", "${revid}")),
+        .None => (),
+    }
+    match options.content_model {
+        .Some(model) => params.push(("contentmodel", model.clone())),
+        .None => (),
+    }
+    if create_only { params.push(("createonly", "1")) }
+    params
+}
+
+/// Submits an edit and decodes the outcome.
+/// Edits are POSTed (MediaWiki rejects `action=edit` over GET).
+/// A rejected CSRF token (`badtoken`) is retried once with a fresh token.
+/// An `editconflict` error becomes `WikiError.EditConflict`.
+fn edit_impl(title: str, text: str, options: EditOptions, create_only: bool) -> EditOutcome needs { Wiki } fails { WikiError, std.json.Bad } {
+    let token = edit_token() ?
+    let resp = Wiki.request_post("edit", build_edit_params(title, text, options, token.token, create_only)) ?
+    let body = match api_error_of(resp.body) {
+        .Some(e) if e.code == "badtoken" => {
+            let fresh = edit_token() ?
+            let resp2 = Wiki.request_post("edit", build_edit_params(title, text, options, fresh.token, create_only)) ?
+            match api_error_of(resp2.body) {
+                .Some(e2) if e2.code == "editconflict" => fail WikiError.EditConflict,
+                .Some(e2) => fail WikiError.ApiError { code: e2.code, info: e2.info },
+                .None => resp2.body,
+            }
+        },
+        .Some(e) if e.code == "editconflict" => fail WikiError.EditConflict,
+        .Some(e) => fail WikiError.ApiError { code: e.code, info: e.info },
+        .None => resp.body,
+    }
+    let parsed: ApiEdit = decode_body<ApiEdit>(body) ?
+    let edit = parsed.edit
+    let result = if edit.nochange ?? false {
+        "NoChange"
+    } else {
+        edit.result ?? "Success"
+    }
+    EditOutcome {
+        pageid: edit.pageid ?? 0,
+        title: edit.title ?? title.clone(),
+        oldrevid: edit.oldrevid ?? 0,
+        newrevid: edit.newrevid ?? edit.oldrevid ?? 0,
+        result,
+    }
+}
+
+/// Edits a page with full options. Retries once on a rejected CSRF token.
+pub fn edit_page_with(title: str, text: str, options: EditOptions) -> EditOutcome needs { Wiki } fails { WikiError, std.json.Bad } {
+    edit_impl(title, text, options, false) ?
+}
+
+/// Creates a new page with full options. Sends `createonly`.
+pub fn create_page_with(title: str, text: str, options: EditOptions) -> EditOutcome needs { Wiki } fails { WikiError, std.json.Bad } {
+    edit_impl(title, text, options, true) ?
+}
+
+/// Edits a page: fetches a token, then calls `action=edit`.
+pub fn edit_page(title: str, text: str, summary: str) -> PageContent needs { Wiki } fails { WikiError, std.json.Bad } {
+    let options = EditOptions.new()
+    options.summary = summary.clone()
+    let outcome = edit_page_with(title, text, options) ?
     PageContent {
-        pageid: parsed.edit.pageid ?? 0,
-        title: title.clone(),
-        revid: parsed.edit.newrevid ?? parsed.edit.oldrevid ?? 0,
+        pageid: outcome.pageid,
+        title: outcome.title,
+        revid: outcome.newrevid,
         text: text.clone(),
     }
 }
 
 /// Creates a new page. Fails if the title already exists (MediaWiki rejects `createonly` duplicates).
 pub fn create_page(title: str, text: str, summary: str) -> PageContent needs { Wiki } fails { WikiError, std.json.Bad } {
-    let resp = Wiki.request("edit", [
-        ("title", title.clone()),
-        ("text", text.clone()),
-        ("summary", summary.clone()),
-        ("token", edit_token()?.token),
-        ("createonly", ""),
-    ]) ?
-    let parsed: ApiEdit = std.json.decode(resp.body) ?
+    let options = EditOptions.new()
+    options.summary = summary.clone()
+    let outcome = create_page_with(title, text, options) ?
     PageContent {
-        pageid: parsed.edit.pageid ?? 0,
-        title: title.clone(),
-        revid: parsed.edit.newrevid ?? parsed.edit.oldrevid ?? 0,
+        pageid: outcome.pageid,
+        title: outcome.title,
+        revid: outcome.newrevid,
         text: text.clone(),
     }
+}
+
+// ----- Page info, revisions and diffs -----
+
+/// Fetches basic information about a page (`prop=info`).
+pub fn page_info(title: str) -> PageInfo needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("query", [
+        ("titles", title.clone()),
+        ("prop", "info"),
+    ]) ?
+    let parsed: ApiQuery = decode_body<ApiQuery>(resp.body) ?
+    let .Some(pages) = parsed.query.pages else {
+        fail WikiError.PageNotFound { title: title.clone() }
+    }
+    let page = first_page(pages) ?
+    let exists = (page.pageid ?? 0) > 0 && !(page.missing ?? false) && !(page.invalid ?? false)
+    PageInfo {
+        pageid: page.pageid ?? 0,
+        ns: page.ns ?? 0,
+        title: page.title ?? title.clone(),
+        exists,
+        is_redirect: page.redirect ?? false,
+        size: page.length ?? page.size ?? 0,
+        lastrevid: page.lastrevid ?? 0,
+        contentmodel: page.contentmodel ?? "",
+    }
+}
+
+/// Lists revisions of a page, newest first (`prop=revisions`).
+/// `limit` is clamped to 1..=500 (MediaWiki's default per-request cap for anonymous callers).
+pub fn page_revisions(title: str, limit: u64) -> Vec<Revision> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let capped: u64 = if limit < 1 { 1 } else if limit > 500 { 500 } else { limit }
+    let resp = Wiki.request("query", [
+        ("titles", title.clone()),
+        ("prop", "revisions"),
+        ("rvprop", "ids|timestamp|user|comment"),
+        ("rvlimit", "${capped}"),
+    ]) ?
+    let parsed: ApiQuery = decode_body<ApiQuery>(resp.body) ?
+    let .Some(pages) = parsed.query.pages else {
+        fail WikiError.PageNotFound { title: title.clone() }
+    }
+    let page = first_page(pages) ?
+    if page.invalid ?? false {
+        fail WikiError.InvalidTitle { title: title.clone() }
+    }
+    if page.missing ?? false {
+        fail WikiError.PageNotFound { title: title.clone() }
+    }
+    let out = Vec.new<Revision>()
+    match page.revisions {
+        .Some(revs) => {
+            let i: u64 = 0
+            loop (i: u64 = i) {
+                if i >= revs.len() { break }
+                match revs.get_cloned(i) {
+                    .Some(r) => {
+                        out.push(Revision {
+                            revid: r.revid ?? 0,
+                            parentid: r.parentid ?? 0,
+                            user: r.user ?? "",
+                            timestamp: r.timestamp ?? "",
+                            comment: r.comment ?? "",
+                        })
+                    },
+                    .None => (),
+                }
+                continue(i + 1)
+            }
+        },
+        .None => (),
+    }
+    out
+}
+
+/// Fetches an HTML diff between two revisions (`action=compare`).
+pub fn diff_revisions(from_revid: u64, to_revid: u64) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("compare", [
+        ("fromrev", "${from_revid}"),
+        ("torev", "${to_revid}"),
+    ]) ?
+    let parsed: ApiCompare = decode_body<ApiCompare>(resp.body) ?
+    let .Some(cmp) = parsed.compare else {
+        fail WikiError.ApiError { code: "no-compare", info: "response has no compare object" }
+    }
+    cmp.body ?? ""
+}
+
+// ----- API error handling -----
+
+/// A MediaWiki API `error` object.
+@derive(std.Json, std.Eq)
+pub struct ApiErrorObject {
+    pub code: str,
+    pub info: str,
+}
+
+/// Envelope for detecting a MediaWiki API error in a response body.
+@derive(std.Json, std.Eq)
+pub struct ApiErrorEnvelope {
+    pub error: Option<ApiErrorObject>,
+    pub errors: Option<Vec<ApiErrorObject>>,
+}
+
+/// Returns the MediaWiki API error in `body`, if the response is an error.
+pub fn api_error_of(body: str) -> Option<ApiErrorObject> {
+    let envelope: ApiErrorEnvelope = try {
+        std.json.decode<ApiErrorEnvelope>(body) ?
+    } catch { std.json.Bad { .. } => return .None }
+    match envelope.error {
+        .Some(e) => .Some(e),
+        .None => match envelope.errors {
+            .Some(list) => {
+                if list.len() > 0 { list.get_cloned(0) } else { .None }
+            },
+            .None => .None,
+        },
+    }
+}
+
+/// Decodes `body` as `T`, first mapping a MediaWiki `error` object to `WikiError.ApiError`.
+pub fn decode_body<T: std.Json>(body: str) -> T fails { WikiError, std.json.Bad } {
+    match api_error_of(body) {
+        .Some(e) => fail WikiError.ApiError { code: e.code, info: e.info },
+        .None => (),
+    }
+    std.json.decode(body) ?
 }
 
 // ----- JSON decode targets (formatversion=2 flattens the response) -----
@@ -195,8 +401,16 @@ pub struct Query {
 @derive(std.Json, std.Eq)
 pub struct ApiPage {
     pub pageid: Option<u64>,
+    pub ns: Option<u64> = Option<u64>.None,
     pub title: Option<str>,
     pub missing: Option<bool>,
+    pub invalid: Option<bool> = Option<bool>.None,
+    pub invalidreason: Option<str> = Option<str>.None,
+    pub redirect: Option<bool> = Option<bool>.None,
+    pub size: Option<u64> = Option<u64>.None,
+    pub length: Option<u64> = Option<u64>.None,
+    pub lastrevid: Option<u64> = Option<u64>.None,
+    pub contentmodel: Option<str> = Option<str>.None,
     pub revisions: Option<Vec<ApiRevision>>,
 }
 
@@ -265,11 +479,28 @@ pub struct ApiEdit {
     pub edit: EditResult,
 }
 
-@derive(std.Json, std.Eq, std.Copy)
+@derive(std.Json, std.Eq)
 pub struct EditResult {
     pub pageid: Option<u64>,
+    pub title: Option<str> = Option<str>.None,
     pub newrevid: Option<u64>,
     pub oldrevid: Option<u64>,
+    pub result: Option<str> = Option<str>.None,
+    pub nochange: Option<bool> = Option<bool>.None,
+}
+
+/// `action=compare` response shape.
+@derive(std.Json, std.Eq)
+pub struct ApiCompare {
+    pub compare: Option<CompareData>,
+}
+
+/// The `compare` object inside a diff response.
+@derive(std.Json, std.Eq)
+pub struct CompareData {
+    pub fromrevid: Option<u64> = Option<u64>.None,
+    pub torevid: Option<u64> = Option<u64>.None,
+    pub body: Option<str> = Option<str>.None,
 }
 
 /// Returns the first page from a list, or fails if empty/missing.

@@ -39,7 +39,7 @@ pub layer Wiki.Live: Wiki needs { http.Client, std.sys.Env } fails { WikiError }
 
     fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
         let base = std.sys.Env.var("WIKI_API_BASE") ?? DEFAULT_API_BASE
-        let url = api_url(base, action, [("format", "json")])
+        let url = api_url(base, action, [])
         let form_body: str = ""
         let i: u64 = 0
         loop (i: u64 = i) {
@@ -133,6 +133,12 @@ pub layer Wiki.Fake: Wiki {
                 fail WikiError.ApiError { code: "no-fixture", info: "no fixture for lgname $lgname" }
             }
         }
+        if action == "edit" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"edit":{"pageid":1,"title":"Main Page","newrevid":43,"oldrevid":42,"result":"Success"}}"#,
+            }
+        }
         fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
     }
 }
@@ -164,13 +170,18 @@ pub fn param_value(params: Vec<(str, str)>, key: str) -> Option<str> {
 }
 
 /// Builds a MediaWiki API URL with `action` and query `params`.
+/// Keys and values are percent-encoded so titles containing `&`, `#`, `+`, spaces or
+/// non-ASCII text survive the GET query string.
 pub fn api_url(base: str, action: str, params: Vec<(str, str)>) -> str {
     let query: str = "action=$action&format=json&formatversion=2"
     let i: u64 = 0
     loop (i: u64 = i) {
         if i >= params.len() { break }
         let (k, v) = params[i]
-        query = "$query&$k=$v"
+        query = "$query&"
+        std.url.encode_component(mut query, k)
+        query = "$query="
+        std.url.encode_component(mut query, v)
         continue(i + 1)
     }
     "$base?$query"

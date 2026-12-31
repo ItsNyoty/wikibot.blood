@@ -50,6 +50,51 @@ pub struct EditToken {
     pub token: str,
 }
 
+/// Options for editing or creating a page.
+@derive(std.Eq)
+pub struct EditOptions {
+    /// Edit summary shown in the page history.
+    pub summary: str = "",
+    /// Mark the edit as minor.
+    pub minor: bool = false,
+    /// Mark the edit as a bot edit.
+    pub bot: bool = false,
+    /// `Some(true)` adds the page to the watchlist, `Some(false)` removes it, `None` leaves it.
+    pub watch: Option<bool> = Option<bool>.None,
+    /// Section number to edit (the `text` is then the section's content).
+    pub section: Option<str> = Option<str>.None,
+    /// Title for a new section (used with `section = Some("new")`).
+    pub sectiontitle: Option<str> = Option<str>.None,
+    /// Base revision id for conflict detection.
+    pub baserevid: Option<u64> = Option<u64>.None,
+    /// Content model (for example `wikitext` or `json`).
+    pub content_model: Option<str> = Option<str>.None,
+}
+
+/// Basic information about a page.
+@derive(std.Json, std.Eq)
+pub struct PageInfo {
+    pub pageid: u64,
+    pub ns: u64,
+    pub title: str,
+    pub exists: bool,
+    pub is_redirect: bool,
+    pub size: u64,
+    pub lastrevid: u64,
+    pub contentmodel: str,
+}
+
+/// Outcome of an edit or create request.
+@derive(std.Json, std.Eq)
+pub struct EditOutcome {
+    pub pageid: u64,
+    pub title: str,
+    pub oldrevid: u64,
+    pub newrevid: u64,
+    /// `Success` or `NoChange`.
+    pub result: str,
+}
+
 /// Creates an empty `Page` placeholder.
 pub fn Page.new() -> Page {
     Page { pageid: 0, ns: 0, title: "" }
@@ -83,4 +128,37 @@ pub fn SiteInfo.new() -> SiteInfo {
 /// Creates an empty `EditToken`.
 pub fn EditToken.new() -> EditToken {
     EditToken { token: "" }
+}
+
+/// Creates default edit options (empty summary, no flags).
+pub fn EditOptions.new() -> EditOptions {
+    EditOptions {
+        summary: "",
+        minor: false,
+        bot: false,
+        watch: .None,
+        section: .None,
+        sectiontitle: .None,
+        baserevid: .None,
+        content_model: .None,
+    }
+}
+
+/// Creates a placeholder `PageInfo`.
+pub fn PageInfo.new() -> PageInfo {
+    PageInfo {
+        pageid: 0,
+        ns: 0,
+        title: "",
+        exists: false,
+        is_redirect: false,
+        size: 0,
+        lastrevid: 0,
+        contentmodel: "",
+    }
+}
+
+/// Creates a placeholder `EditOutcome`.
+pub fn EditOutcome.new() -> EditOutcome {
+    EditOutcome { pageid: 0, title: "", oldrevid: 0, newrevid: 0, result: "" }
 }
