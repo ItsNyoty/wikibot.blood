@@ -1,0 +1,4 @@
+# Blood build/cache artifacts
+target/
+std-store/
+*.k2

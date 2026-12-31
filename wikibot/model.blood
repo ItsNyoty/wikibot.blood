@@ -1,0 +1,86 @@
+// MediaWiki data models. All API response shapes are `@derive(std.Json)`.
+
+/// A page on a MediaWiki site.
+@derive(std.Json, std.Eq)
+pub struct Page {
+    pub pageid: u64,
+    pub ns: u64,
+    pub title: str,
+}
+
+/// The full wikitext content of a page, plus its current revision id.
+@derive(std.Json, std.Eq)
+pub struct PageContent {
+    pub pageid: u64,
+    pub title: str,
+    pub revid: u64,
+    pub text: str,
+}
+
+/// A revision of a page.
+@derive(std.Json, std.Eq)
+pub struct Revision {
+    pub revid: u64,
+    pub parentid: u64,
+    pub user: str,
+    pub timestamp: str,
+    pub comment: str,
+}
+
+/// A user on the wiki.
+@derive(std.Json, std.Eq)
+pub struct User {
+    pub name: str,
+    pub id: u64,
+    pub groups: Vec<str>,
+}
+
+/// General information about a MediaWiki site.
+@derive(std.Json, std.Eq)
+pub struct SiteInfo {
+    pub sitename: str,
+    pub server: str,
+    pub wikiid: str,
+    pub generator: str,
+}
+
+/// A logged-in user's edit token, fetched from the API.
+@derive(std.Json, std.Eq)
+pub struct EditToken {
+    pub token: str,
+}
+
+/// Creates an empty `Page` placeholder.
+pub fn Page.new() -> Page {
+    Page { pageid: 0, ns: 0, title: "" }
+}
+
+/// Returns a display label for the page: `Title (ns:ns)`.
+pub fn Page.label(p: Page) -> str {
+    "${p.title} (ns:${p.ns})"
+}
+
+/// Creates an empty `PageContent`.
+pub fn PageContent.new() -> PageContent {
+    PageContent { pageid: 0, title: "", revid: 0, text: "" }
+}
+
+/// Creates an empty `Revision`.
+pub fn Revision.new() -> Revision {
+    Revision { revid: 0, parentid: 0, user: "", timestamp: "", comment: "" }
+}
+
+/// Creates an empty `User`.
+pub fn User.new() -> User {
+    User { name: "", id: 0, groups: [] }
+}
+
+/// Creates an empty `SiteInfo`.
+pub fn SiteInfo.new() -> SiteInfo {
+    SiteInfo { sitename: "", server: "", wikiid: "", generator: "" }
+}
+
+/// Creates an empty `EditToken`.
+pub fn EditToken.new() -> EditToken {
+    EditToken { token: "" }
+}

@@ -1,0 +1,29 @@
+// wikibot.blood — A MediaWiki client framework for Blood.
+// Read, create and edit pages on any MediaWiki site, inspired by pywikibot.
+
+/// Default MediaWiki API endpoint (English Wikipedia).
+/// Override per site with `WIKI_API_BASE` env var.
+pub const DEFAULT_API_BASE: str = "https://en.wikipedia.org/w/api.php"
+
+/// MediaWiki API version this framework targets.
+pub const API_VERSION: str = "1.15"
+
+/// Errors returned by wikibot.blood operations.
+pub enum WikiError {
+    /// The page title is not valid for this wiki.
+    InvalidTitle { title: str },
+    /// The MediaWiki API returned an error.
+    ApiError { code: str, info: str },
+    /// The HTTP request failed.
+    HttpError { status: u16, body: str },
+    /// The API response could not be decoded as JSON.
+    JsonError { message: str },
+    /// The action requires being logged in.
+    NotLoggedIn,
+    /// The page was changed between read and edit (edit conflict).
+    EditConflict,
+    /// The page does not exist.
+    PageNotFound { title: str },
+    /// An edit token is missing or invalid.
+    InvalidToken,
+}

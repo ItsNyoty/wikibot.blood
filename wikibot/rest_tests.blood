@@ -1,0 +1,93 @@
+// Tests for rest.blood: page_content, edit_token, edit_page, create_page.
+// Each test provides `Wiki.TestFake`, an in-memory fake that returns canned
+// MediaWiki JSON so no network is needed.
+
+/// A fake `Wiki` layer that answers canned responses based on the action.
+layer Wiki.TestFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" {
+            if has_param(params, "meta", "siteinfo") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"siteinfo":{"sitename":"Wikipedia","server":"https://en.wikipedia.org","wikiid":"enwiki","generator":"MediaWiki 1.43"}}}"#,
+                }
+            }
+            if has_param(params, "meta", "tokens") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"tokens":{"csrftoken":"edittoken123"}}}"#,
+                }
+            }
+            // default: page content
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{"pages":[{"pageid":1,"title":"Main Page","revisions":[{"revid":42,"user":"Example","timestamp":"2024-01-01T00:00:00Z","comment":"","slots":{"main":{"content":"Hello world"}}}]}}}"#,
+            }
+        }
+        if action == "edit" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"edit":{"pageid":1,"title":"Main Page","newrevid":43,"oldrevid":42,"result":"Success"}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+}
+
+/// Returns true when `params` contains `(key, value)`.
+pub fn has_param(params: Vec<(str, str)>, key: str, value: str) -> bool {
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= params.len() { break }
+        let (k, v) = params[i]
+        if k == key && v == value {
+            return true
+        }
+        continue(i + 1)
+    }
+    false
+}
+
+test "page_content reads wikitext" {
+    provide { Wiki.TestFake } {
+        let content = page_content("Main Page") ?
+        assert content.pageid == 1
+        assert content.title == "Main Page"
+        assert content.revid == 42
+        assert content.text == "Hello world"
+    }
+}
+
+test "page_content preserves the requested title" {
+    provide { Wiki.TestFake } {
+        let content = page_content("Blood (programming language)") ?
+        assert content.title == "Blood (programming language)"
+    }
+}
+
+test "edit_token returns the csrf token" {
+    provide { Wiki.TestFake } {
+        let token = edit_token() ?
+        assert token.token == "edittoken123"
+    }
+}
+
+test "edit_page updates a page and returns the new revision" {
+    provide { Wiki.TestFake } {
+        let updated = edit_page("Main Page", "Hello from wikibot.blood!", "test edit") ?
+        assert updated.pageid == 1
+        assert updated.title == "Main Page"
+        assert updated.revid == 43
+        assert updated.text == "Hello from wikibot.blood!"
+    }
+}
+
+test "create_page creates a new page" {
+    provide { Wiki.TestFake } {
+        let created = create_page("New Page", "Welcome!", "new page") ?
+        assert created.pageid == 1
+        assert created.title == "New Page"
+        assert created.revid == 43
+        assert created.text == "Welcome!"
+    }
+}

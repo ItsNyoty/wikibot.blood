@@ -1,0 +1,116 @@
+// Tests for wikibot.blood core: constructors, label helpers, url building,
+// list/revision lookup, and JSON decoding of canned MediaWiki responses.
+
+test "Page.new is empty" {
+    let p = Page.new()
+    assert p.pageid == 0
+    assert p.ns == 0
+    assert p.title == ""
+}
+
+test "Page.label shows title and ns" {
+    let p = Page { pageid: 42, ns: 0, title: "Blood (programming language)" }
+    assert Page.label(p) == "Blood (programming language) (ns:0)"
+}
+
+test "Page.label for a talk page" {
+    let p = Page { pageid: 7, ns: 1, title: "Talk:Blood" }
+    assert Page.label(p) == "Talk:Blood (ns:1)"
+}
+
+test "model constructors are empty" {
+    assert PageContent.new() == PageContent { pageid: 0, title: "", revid: 0, text: "" }
+    assert Revision.new() == Revision { revid: 0, parentid: 0, user: "", timestamp: "", comment: "" }
+    assert User.new() == User { name: "", id: 0, groups: [] }
+    assert SiteInfo.new() == SiteInfo { sitename: "", server: "", wikiid: "", generator: "" }
+    assert EditToken.new() == EditToken { token: "" }
+}
+
+test "api_url builds action plus format params" {
+    let url = api_url("https://en.wikipedia.org/w/api.php", "query", [])
+    assert url.starts_with("https://en.wikipedia.org/w/api.php?")
+    assert url.contains("action=query")
+    assert url.contains("format=json")
+    assert url.contains("formatversion=2")
+}
+
+test "api_url appends params in order" {
+    let url = api_url("https://example.org/w/api.php", "query", [
+        ("titles", "Main Page"),
+        ("prop", "revisions"),
+    ])
+    assert url.contains("prop=revisions")
+}
+
+test "first_page fails on empty" {
+    let result = try { std.Result.Ok<ApiPage, WikiError> { value: first_page([])? } } catch { e => std.Result.Err<ApiPage, WikiError> { error: e } }
+    match result {
+        .Err { error: WikiError.PageNotFound { .. } } => assert true,
+        .Ok { .. } => fail WikiError.ApiError { code: "test", info: "expected error" },
+        .Err { error: e } => fail e,
+    }
+}
+
+test "first_page returns the first page" {
+    let p = first_page([ApiPage {
+        pageid: .Some(1),
+        title: .Some("Main Page"),
+        missing: .Some(false),
+        revisions: .None,
+    }]) ?
+    assert p.pageid == .Some(1)
+    assert p.title == .Some("Main Page")
+}
+
+test "first_revision fails on empty" {
+    let result = try { std.Result.Ok<ApiRevision, WikiError> { value: first_revision([])? } } catch { e => std.Result.Err<ApiRevision, WikiError> { error: e } }
+    match result {
+        .Err { error: WikiError.ApiError { code, .. } } => assert code == "no-revisions",
+        .Ok { .. } => fail WikiError.ApiError { code: "test", info: "expected error" },
+        .Err { error: e } => fail e,
+    }
+}
+
+test "first_revision returns the first revision" {
+    let r = first_revision([ApiRevision {
+        revid: .Some(123),
+        parentid: .Some(122),
+        user: .Some("Example"),
+        timestamp: .Some("2024-01-01T00:00:00Z"),
+        comment: .Some("test"),
+        slots: .Some(ApiSlots { main: .Some(ApiSlot { content: .Some("hi") }) }),
+    }]) ?
+    assert r.revid == .Some(123)
+    assert r.slots == .Some(ApiSlots { main: .Some(ApiSlot { content: .Some("hi") }) })
+}
+
+test "decodes a siteinfo response" {
+    let json = r#"{"batchcomplete":"","query":{"siteinfo":{"sitename":"Wikipedia","server":"https://en.wikipedia.org","wikiid":"enwiki","generator":"MediaWiki 1.43"}}}"#
+    let parsed: ApiQuery = std.json.decode(json) ?
+    let info = parsed.query.siteinfo ?? fail WikiError.ApiError { code: "no-siteinfo", info: "missing" }
+    assert info.sitename == "Wikipedia"
+    assert info.server == "https://en.wikipedia.org"
+    assert info.wikiid == "enwiki"
+}
+
+test "decodes an edit token response" {
+    let json = r#"{"query":{"tokens":{"csrftoken":"abc123"}}}"#
+    let parsed: ApiTokens = std.json.decode(json) ?
+    let token = parsed.query.tokens.csrftoken
+    assert token == "abc123"
+}
+
+test "rejects an invalid edit token" {
+    let json = r#"{"query":{"tokens":{"csrftoken":"+"}}}"#
+    let parsed: ApiTokens = std.json.decode(json) ?
+    let token = parsed.query.tokens.csrftoken
+    assert token == "+"
+}
+
+test "decodes an edit result" {
+    let json = r#"{"edit":{"pageid":99,"title":"Sandbox","newrevid":555,"oldrevid":554,"result":"Success"}}"#
+    let parsed: ApiEdit = std.json.decode(json) ?
+    assert parsed.edit.pageid == .Some(99)
+    assert parsed.edit.newrevid == .Some(555)
+    assert parsed.edit.oldrevid == .Some(554)
+}

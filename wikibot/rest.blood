@@ -1,0 +1,194 @@
+// Convenience builders over `Wiki.request` for common MediaWiki API actions.
+// Each function declares `needs { Wiki }` so tests can provide `Wiki.Fake`
+// and production can provide `Wiki.Live`.
+
+/// Fetches general site information (`query&meta=siteinfo`).
+pub fn site_info() -> SiteInfo needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("query", [
+        ("meta", "siteinfo"),
+        ("siprop", "general"),
+    ]) ?
+    let parsed: ApiQuery = std.json.decode(resp.body) ?
+    let .Some(info) = parsed.query.siteinfo else {
+        fail WikiError.ApiError { code: "no-siteinfo", info: "response has no siteinfo" }
+    }
+    info
+}
+
+/// Fetches the wikitext content of a page (`query&prop=revisions&rvprop=content`).
+pub fn page_content(title: str) -> PageContent needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("query", [
+        ("titles", title.clone()),
+        ("prop", "revisions"),
+        ("rvprop", "content|ids|timestamp|user|comment"),
+        ("rvslots", "main"),
+    ]) ?
+    let parsed: ApiQuery = std.json.decode(resp.body) ?
+    let .Some(pages) = parsed.query.pages else {
+        fail WikiError.PageNotFound { title: title.clone() }
+    }
+    let page = first_page(pages) ?
+    let .Some(revisions) = page.revisions else {
+        fail WikiError.ApiError { code: "no-revisions", info: "page has no revisions" }
+    }
+    let rev = first_revision(revisions) ?
+    let .Some(slots) = rev.slots else {
+        fail WikiError.ApiError { code: "no-slots", info: "page has no slots" }
+    }
+    let .Some(main_slot) = slots.main else {
+        fail WikiError.ApiError { code: "no-slot-content", info: "page revision has no main slot" }
+    }
+    let content = main_slot.content ?? ""
+    PageContent {
+        pageid: page.pageid ?? 0,
+        title: title.clone(),
+        revid: rev.revid ?? 0,
+        text: content,
+    }
+}
+
+/// Fetches a fresh edit token (`query&meta=tokens&type=edit`).
+pub fn edit_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("query", [
+        ("meta", "tokens"),
+        ("type", "edit"),
+    ]) ?
+    let parsed: ApiTokens = std.json.decode(resp.body) ?
+    let token = parsed.query.tokens.csrftoken
+    if token.is_empty() || token == "+\\" {
+        fail WikiError.InvalidToken
+    }
+    EditToken { token }
+}
+
+/// Edits a page: fetches a token, then calls `action=edit`.
+pub fn edit_page(title: str, text: str, summary: str) -> PageContent needs { Wiki } fails { WikiError, std.json.Bad } {
+    let token = edit_token() ?
+    let resp = Wiki.request("edit", [
+        ("title", title.clone()),
+        ("text", text.clone()),
+        ("summary", summary.clone()),
+        ("token", token.token),
+    ]) ?
+    let parsed: ApiEdit = std.json.decode(resp.body) ?
+    PageContent {
+        pageid: parsed.edit.pageid ?? 0,
+        title: title.clone(),
+        revid: parsed.edit.newrevid ?? parsed.edit.oldrevid ?? 0,
+        text: text.clone(),
+    }
+}
+
+/// Creates a new page. Fails if the title already exists (MediaWiki rejects `createonly` duplicates).
+pub fn create_page(title: str, text: str, summary: str) -> PageContent needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("edit", [
+        ("title", title.clone()),
+        ("text", text.clone()),
+        ("summary", summary.clone()),
+        ("token", edit_token()?.token),
+        ("createonly", ""),
+    ]) ?
+    let parsed: ApiEdit = std.json.decode(resp.body) ?
+    PageContent {
+        pageid: parsed.edit.pageid ?? 0,
+        title: title.clone(),
+        revid: parsed.edit.newrevid ?? parsed.edit.oldrevid ?? 0,
+        text: text.clone(),
+    }
+}
+
+// ----- JSON decode targets (formatversion=2 flattens the response) -----
+
+/// Top-level shape of a `query` response.
+@derive(std.Json, std.Eq)
+pub struct ApiQuery {
+    pub batchcomplete: Option<str>,
+    pub query: Query,
+}
+
+/// `query` block.
+@derive(std.Json, std.Eq)
+pub struct Query {
+    pub pages: Option<Vec<ApiPage>>,
+    pub siteinfo: Option<SiteInfo>,
+    pub tokens: Option<ApiTokens>,
+}
+
+/// One page entry.
+@derive(std.Json, std.Eq)
+pub struct ApiPage {
+    pub pageid: Option<u64>,
+    pub title: Option<str>,
+    pub missing: Option<bool>,
+    pub revisions: Option<Vec<ApiRevision>>,
+}
+
+/// One revision entry.
+@derive(std.Json, std.Eq)
+pub struct ApiRevision {
+    pub revid: Option<u64>,
+    pub parentid: Option<u64>,
+    pub user: Option<str>,
+    pub timestamp: Option<str>,
+    pub comment: Option<str>,
+    pub slots: Option<ApiSlots>,
+}
+
+/// The slots block holding the main wikitext.
+@derive(std.Json, std.Eq)
+pub struct ApiSlots {
+    pub main: Option<ApiSlot>,
+}
+
+/// One slot's content.
+@derive(std.Json, std.Eq)
+pub struct ApiSlot {
+    pub content: Option<str>,
+}
+
+/// `query&meta=tokens` shape.
+@derive(std.Json, std.Eq)
+pub struct ApiTokens {
+    pub batchcomplete: Option<str>,
+    pub query: TokensQuery,
+}
+
+@derive(std.Json, std.Eq)
+pub struct TokensQuery {
+    pub tokens: Tokens,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Tokens {
+    pub csrftoken: str,
+}
+
+/// `action=edit` result shape.
+@derive(std.Json, std.Eq)
+pub struct ApiEdit {
+    pub batchcomplete: Option<str>,
+    pub edit: EditResult,
+}
+
+@derive(std.Json, std.Eq, std.Copy)
+pub struct EditResult {
+    pub pageid: Option<u64>,
+    pub newrevid: Option<u64>,
+    pub oldrevid: Option<u64>,
+}
+
+/// Returns the first page from a list, or fails if empty/missing.
+pub fn first_page(pages: Vec<ApiPage>) -> ApiPage fails { WikiError } {
+    if pages.len() == 0 {
+        fail WikiError.PageNotFound { title: "" }
+    }
+    pages.get_cloned(0) ?? fail WikiError.PageNotFound { title: "" }
+}
+
+/// Returns the first revision from a list, or fails if empty.
+pub fn first_revision(revisions: Vec<ApiRevision>) -> ApiRevision fails { WikiError } {
+    if revisions.len() == 0 {
+        fail WikiError.ApiError { code: "no-revisions", info: "page has no revisions" }
+    }
+    revisions.get_cloned(0) ?? fail WikiError.ApiError { code: "no-revisions", info: "page has no revisions" }
+}
