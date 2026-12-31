@@ -46,6 +46,13 @@ Pywikibot is powerful but has a steep learning curve: you juggle `Site`, `Page`,
 | Extract or replace a section | `wikibot.blood.extract_section(text, heading)`, `wikibot.blood.replace_section(text, heading, new_body)` |
 | Substitute template parameters | `wikibot.blood.substitute(text, params)` |
 | Apply cosmetic changes or diff lines | `wikibot.blood.cosmetic_changes(text)`, `wikibot.blood.line_diff(old_text, new_text)` |
+| Get file metadata (url, size, dimensions, mime, sha1) | `wikibot.blood.file_info("File:Example.jpg")` |
+| List a file's upload history | `wikibot.blood.file_history("File:Example.jpg", 10)` |
+| Get a file's direct URL | `wikibot.blood.file_url("File:Example.jpg")` |
+| Upload a file from a URL | `wikibot.blood.upload_from_url("File:Example.jpg", source_url, "comment", false)` |
+| List pages using a file | `wikibot.blood.file_usage("File:Example.jpg", 10)` |
+| Read Wikidata labels / descriptions / aliases / sitelinks | `wikibot.blood.wd_labels("Q42")`, `wd_descriptions("Q42")`, `wd_aliases("Q42")`, `wd_sitelinks("Q42")` |
+| Set a Wikidata label / description | `wikibot.blood.wd_set_label("Q42", "en", "Douglas Adams")`, `wikibot.blood.wd_set_description("Q42", "en", "English writer and humorist")` |
 | Test without a wiki | `provide { wikibot.blood.Wiki.Fake }` + a canned response |
 
 Every action declares `needs { wikibot.blood.Wiki }`, so your production code provides `Wiki.Live` (real HTTP) and your tests provide `Wiki.Fake` (canned responses). No token juggling just to read a page.
@@ -76,7 +83,7 @@ Package {
     deps: [
         Dep {
             name: "wikibot.blood"
-            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.6.0", path: "wikibot" }
+            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.8.0", path: "wikibot" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
@@ -104,7 +111,7 @@ blood run
 WIKI_API_BASE="https://commons.wikimedia.org/w/api.php" blood run
 ```
 
-`Wiki.Live` sends `User-Agent: wikibot.blood/0.6.0 (https://github.com/ItsNyoty/wikibot.blood)`. Wikimedia's User-Agent policy asks for a name, a version and a contact, so before editing on a real wiki set `WIKI_USER_AGENT` to identify your own bot:
+`Wiki.Live` sends `User-Agent: wikibot.blood/0.8.0 (https://github.com/ItsNyoty/wikibot.blood)`. Wikimedia's User-Agent policy asks for a name, a version and a contact, so before editing on a real wiki set `WIKI_USER_AGENT` to identify your own bot:
 
 ```sh
 WIKI_USER_AGENT="mybot/1.0 (https://example.org/mybot; me@example.org)" blood run
@@ -685,6 +692,72 @@ let diff = wikibot.blood.line_diff("a\nb\n", "a\nc\n")
 // [same "a", del "b", add "c"]
 ```
 
+## Files & Commons (v0.7)
+
+v0.7 adds file metadata, file history, file URLs, an upload-from-URL helper and file-usage listing in `files.blood`. Every function declares `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`, so it works with `Wiki.Live`, `Wiki.LiveAt`, `Wiki.Fake` and your own layers. Pass the Commons file title (e.g. `"File:Example.jpg"`) to every helper.
+
+| You want to... | Write | Returns |
+|---|---|---|
+| File metadata (url, size, dimensions, mime, sha1) | `wikibot.blood.file_info("File:Example.jpg")` | `wikibot.blood.FileInfo` |
+| File upload history (newest first) | `wikibot.blood.file_history("File:Example.jpg", 10)` | `Vec<wikibot.blood.FileRevision>` |
+| Direct URL of a file | `wikibot.blood.file_url("File:Example.jpg")` | `str` |
+| Upload from a URL | `wikibot.blood.upload_from_url("File:Example.jpg", "https://example.org/example.jpg", "Upload test", false)` | `str` (filename) |
+| Pages using a file | `wikibot.blood.file_usage("File:Example.jpg", 10)` | `Vec<wikibot.blood.Page>` |
+
+- `file_info(title)` sends `prop=imageinfo&iiprop=url|size|mime|sha1`. A missing file returns a `FileInfo` with `exists = false` and default fields (empty strings, zero sizes); `title` falls back to the title you passed when the API omits it.
+- `file_history(title, limit)` sends `prop=imageinfo&iiprop=timestamp|user|comment|url|size` with `iilimit=50`, follows `iicontinue` for up to 200 rounds, stops once `limit` revisions are collected, and returns an empty `Vec` with **no request** when `limit == 0`.
+- `upload_from_url(filename, source_url, comment, ignore_warnings)` POSTs `action=upload` with `filename`, `url`, `comment` and a fresh CSRF `token` (`edit_token()`). It adds `ignorewarnings=1` **only** when `ignore_warnings` is `true`. A `Success` result returns the uploaded filename; any other result (such as `Warning`) fails with `wikibot.blood.WikiError.ApiError { code: "upload-failed", info: <result> }`, and a response with no `upload` object fails with `ApiError { code: "no-upload-result", .. }`.
+- `file_url(title)` is `file_info(title)?.url` — the direct file URL, or `""` for a missing file.
+- `file_usage(file, limit)` is the Commons-named alias for `image_usage(file, limit)` and returns the same `Vec<Page>` with the same `limit`/continuation rules.
+
+```rust
+let info = wikibot.blood.file_info("File:Example.jpg") ?
+if info.exists {
+    std.sys.Stdio.eprintln("${info.title}: ${info.width}x${info.height} ${info.mime}, ${info.size} bytes")?,
+}
+let revs = wikibot.blood.file_history("File:Example.jpg", 5) ?
+let url = wikibot.blood.file_url("File:Example.jpg") ?
+let uploaded = wikibot.blood.upload_from_url("File:Example.jpg", "https://example.org/example.jpg", "Upload test", false) ?
+let users = wikibot.blood.file_usage("File:Example.jpg", 10) ?
+```
+
+**Not yet implemented (planned):** chunked upload, upload stash, image rotation, and full multipart upload/overwrite beyond `upload_from_url`'s `ignore_warnings` flag. See [ROADMAP.md](ROADMAP.md).
+
+## Wikidata (v0.8)
+
+v0.8 adds Wikidata entity term reads and label/description setters in `wikidata.blood`. Every function declares `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`, so it works with `Wiki.Live`, `Wiki.LiveAt`, `Wiki.Fake` and your own layers. Point the layer at Wikidata with `Wiki.LiveAt("https://www.wikidata.org/w/api.php", ua, token)` or by setting `WIKI_API_BASE` to Wikidata's API URL.
+
+| You want to... | Write | Returns |
+|---|---|---|
+| Entity labels (all languages) | `wikibot.blood.wd_labels("Q42")` | `Vec<wikibot.blood.Label>` (`lang`, `value`) |
+| Entity descriptions (all languages) | `wikibot.blood.wd_descriptions("Q42")` | `Vec<wikibot.blood.Description>` (`lang`, `value`) |
+| Entity aliases (flattened across languages) | `wikibot.blood.wd_aliases("Q42")` | `Vec<wikibot.blood.Alias>` (`lang`, `value`) |
+| Entity sitelinks | `wikibot.blood.wd_sitelinks("Q42")` | `Vec<wikibot.blood.Sitelink>` (`site`, `title`) |
+| Set a label | `wikibot.blood.wd_set_label("Q42", "en", "Douglas Adams")` | `bool` |
+| Set a description | `wikibot.blood.wd_set_description("Q42", "en", "English writer and humorist")` | `bool` |
+
+- **Reads** (`GET action=wbgetentities`): `wd_labels` sends `props=labels`, `wd_descriptions` sends `props=descriptions`, `wd_aliases` sends `props=aliases` (flattened across languages, one `Alias` per term), `wd_sitelinks` sends `props=sitelinks` (`site` falls back to the map key when the entry omits it). A missing entity (or one with no values for that prop) returns an empty `Vec`.
+- **Writes** (`POST action=wbeditentity` with a CSRF token from `edit_token()`): `wd_set_label` sends `data` JSON `{"labels":{"<lang>":{"language":"<lang>","value":"<value>"}}}` and `wd_set_description` sends the same with `"descriptions"`. The value is JSON-encoded, so quotes and backslashes are escaped. An empty `lang` fails with `WikiError.ApiError { code: "bad-lang", .. }`; a response without an `entity` object fails with `WikiError.ApiError { code: "no-entity", .. }`. Both return `true` on success.
+
+```rust
+provide { wikibot.blood.Wiki.LiveAt("https://www.wikidata.org/w/api.php", "mybot/1.0 (me@example.org)", .None) } {
+    let labels = wikibot.blood.wd_labels("Q42") ?
+    let descriptions = wikibot.blood.wd_descriptions("Q42") ?
+    let aliases = wikibot.blood.wd_aliases("Q42") ?
+    let sitelinks = wikibot.blood.wd_sitelinks("Q42") ?
+    let ok = wikibot.blood.wd_set_label("Q42", "en", "Douglas Adams") ?
+    let ok2 = wikibot.blood.wd_set_description("Q42", "en", "English writer and humorist") ?
+}
+```
+
+Or keep `Wiki.Live` and point it at Wikidata through the environment:
+
+```sh
+WIKI_API_BASE="https://www.wikidata.org/w/api.php" blood run
+```
+
+**Not yet implemented (planned):** claims add/remove/change, qualifiers, references, ranks, SPARQL queries, and Lexeme/Form/Sense models. See [ROADMAP.md](ROADMAP.md).
+
 ## API shapes: title-string helpers
 
 The canonical API is a set of plain functions that take a **title string**: `page_content("Title")`, `page_info("Title")`, `page_revisions("Title", 10)`, `edit_page("Title", ...)`, and so on. There is no first-class `Page` object with methods; the `Page` struct is just a data model you can pass around or decode. This keeps every call explicit and easy to test with `Wiki.Fake`.
@@ -749,9 +822,9 @@ layer Wiki.MyFake: wikibot.blood.Wiki {
 }
 ```
 
-Then `provide { wikibot.blood.Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes — `Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`. The v0.4 tests add `Wiki.TokensFake` / `Wiki.TokensAnonFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthNoUserinfoFake` / `Wiki.AuthEmptyQueryFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), the pure OAuth tests in `oauth_tests.blood`, and `service_tests.blood` covering the default `Wiki.Fake` fixtures (`user_info`, `token("patrol"|"watch"|"rollback")`, unknown token types, `login_token`, `edit_token`). The v0.5 tests add `Wiki.PageActionFake` / `Wiki.PageActionMoveCheckFake` (`page_actions_tests.blood`), `Wiki.UsersFake` / `Wiki.UsersStaleTokenFake` (`users_tests.blood`) and `Wiki.WatchFake` (`watchlist_tests.blood`). The v0.6 tests are pure string tests: `wikitext_tests.blood` (52 tests for parsing links, categories, parameters, templates and sections) and `wikitext_ops_tests.blood` (44 tests for section extract/replace, substitution, cosmetic changes and line diff).
+Then `provide { wikibot.blood.Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes — `Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`. The v0.4 tests add `Wiki.TokensFake` / `Wiki.TokensAnonFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthNoUserinfoFake` / `Wiki.AuthEmptyQueryFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), the pure OAuth tests in `oauth_tests.blood`, and `service_tests.blood` covering the default `Wiki.Fake` fixtures (`user_info`, `token("patrol"|"watch"|"rollback")`, unknown token types, `login_token`, `edit_token`). The v0.5 tests add `Wiki.PageActionFake` / `Wiki.PageActionMoveCheckFake` (`page_actions_tests.blood`), `Wiki.UsersFake` / `Wiki.UsersStaleTokenFake` (`users_tests.blood`) and `Wiki.WatchFake` (`watchlist_tests.blood`). The v0.6 tests are pure string tests: `wikitext_tests.blood` (52 tests for parsing links, categories, parameters, templates and sections) and `wikitext_ops_tests.blood` (44 tests for section extract/replace, substitution, cosmetic changes and line diff). The v0.7 tests add `Wiki.FilesFake` in `wikibot/files_tests.blood` (12 tests covering `file_info`, `file_url`, `file_history` continuation/limits, `upload_from_url`, `file_usage` and error mapping). The v0.8 tests add `Wiki.WikidataFake` in `wikibot/wikidata_tests.blood` (12 tests covering `wd_labels`, `wd_descriptions`, `wd_aliases`, `wd_sitelinks`, missing entities, `wd_set_label` / `wd_set_description` data + token, JSON value encoding, `bad-lang` / `no-entity` errors and API error mapping).
 
-At v0.6 the suite picks 257 tests under `blood test --engine vm`: all 257 pass. (The earlier two VM `page_content` failures were a malformed fake fixture and were fixed.)
+At v0.8 the suite picks 281 tests under `blood test --engine vm`: all 281 pass. (The earlier two VM `page_content` failures were a malformed fake fixture and were fixed.)
 
 ## Models
 
@@ -787,8 +860,14 @@ At v0.6 the suite picks 257 tests under `blood test --engine vm`: all 257 pass. 
 | `wikibot.blood.Parameter` | `name`, `default` (from `parse_parameters`; has `Parameter.new()`) |
 | `wikibot.blood.Section` | `level`, `heading`, `text` (from `parse_sections`; intro is level 0 with empty heading; has `Section.new()`) |
 | `wikibot.blood.DiffLine` | `kind` (`"same"`, `"del"`, or `"add"`), `text` (from `line_diff`; derives `std.Json`, `std.Eq`) |
+| `wikibot.blood.FileInfo` | `title`, `exists`, `url`, `size`, `width`, `height`, `mime`, `sha1` (from `file_info`; derives `std.Json`, `std.Eq`; has `FileInfo.new()`) |
+| `wikibot.blood.FileRevision` | `timestamp`, `user`, `comment`, `url`, `size` (one entry from `file_history`; derives `std.Json`, `std.Eq`; has `FileRevision.new()`) |
+| `wikibot.blood.Label` | `lang`, `value` (one Wikidata label from `wd_labels`; derives `std.Json`, `std.Eq`; has `Label.new()`) |
+| `wikibot.blood.Description` | `lang`, `value` (one Wikidata description from `wd_descriptions`; derives `std.Json`, `std.Eq`; has `Description.new()`) |
+| `wikibot.blood.Alias` | `lang`, `value` (one Wikidata alias from `wd_aliases`; derives `std.Json`, `std.Eq`; has `Alias.new()`) |
+| `wikibot.blood.Sitelink` | `site`, `title` (one Wikidata sitelink from `wd_sitelinks`; derives `std.Json`, `std.Eq`; has `Sitelink.new()`) |
 
-The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. `UserInfo` (v0.4) also derives `std.Json` and `std.Eq` and has `wikibot.blood.UserInfo.new()`; `OAuth1Credentials` derives `std.Eq` and is built as a struct literal. The v0.6 wikitext models (`Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`, `DiffLine`) are pure data structs that all derive `std.Json` and `std.Eq`; the six scanner models in `wikitext.blood` each have a `.new()` constructor (e.g. `wikibot.blood.Section.new()`), while `DiffLine` has no `.new()`. So you can decode API responses yourself with `std.json.decode`.
+The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. `UserInfo` (v0.4) also derives `std.Json` and `std.Eq` and has `wikibot.blood.UserInfo.new()`; `OAuth1Credentials` derives `std.Eq` and is built as a struct literal. The v0.6 wikitext models (`Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`, `DiffLine`) are pure data structs that all derive `std.Json` and `std.Eq`; the six scanner models in `wikitext.blood` each have a `.new()` constructor (e.g. `wikibot.blood.Section.new()`), while `DiffLine` has no `.new()`. The v0.7 file models (`wikibot.blood.FileInfo`, `wikibot.blood.FileRevision`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor (`wikibot.blood.FileInfo.new()`, `wikibot.blood.FileRevision.new()`). The v0.8 Wikidata models (`wikibot.blood.Label`, `wikibot.blood.Description`, `wikibot.blood.Alias`, `wikibot.blood.Sitelink`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor (`Label.new()`, `Description.new()`, `Alias.new()`, `Sitelink.new()`). So you can decode API responses yourself with `std.json.decode`.
 
 ## Errors
 

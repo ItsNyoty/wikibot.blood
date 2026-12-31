@@ -9,7 +9,7 @@ Repo: https://github.com/ItsNyoty/wikibot.blood · Wiki: https://github.com/ItsN
 - Small, composable helpers over the `Wiki` service (GET + form POST).
 - Track Blood pre-alpha (0.0.28) — no back-compat guarantees before 1.0.
 
-**Current version:** 0.6.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
+**Current version:** 0.8.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
 
 ---
 
@@ -159,7 +159,7 @@ Goal: let bots clean up and moderate a wiki, not just read and edit.
 
 ---
 
-## v0.6.0 — Wikitext toolkit (shipped, current)
+## v0.6.0 — Wikitext toolkit (shipped)
 
 Goal: let bots work with wikitext directly, without a wiki or network. All helpers below are pure (`needs` no `Wiki`, no `fails`).
 
@@ -170,30 +170,55 @@ Goal: let bots work with wikitext directly, without a wiki or network. All helpe
 - ✅ **Cosmetic changes, diff helpers** — `cosmetic_changes(text) -> str` (trims trailing whitespace per line, normalizes heading spacing `==Title==` → `== Title ==`, collapses 3+ newlines to 2, exactly one trailing newline) and `DiffLine { kind, text }` + `line_diff(old_text, new_text) -> Vec<DiffLine>` (`kind` is `"same"` / `"del"` / `"add"`, LCS-based).
 - ✅ **Limitations documented** — simple scanners; no comment / `<nowiki>` / `<pre>` / `<ref>` handling.
 - ✅ **Docs** — README ("Wikitext toolkit (v0.6)"), SKILL, ROADMAP updated; models listed; version bumped to `0.6.0` in both `package.blood` files; dependency tag examples use `v0.6.0`; `DEFAULT_USER_AGENT` is `wikibot.blood/0.6.0 (https://github.com/ItsNyoty/wikibot.blood)`.
-- ✅ **Tests** — `wikitext_tests.blood` (52) and `wikitext_ops_tests.blood` (44); full suite 257 picked / 257 pass under `blood test --engine vm`.
+- ✅ **Tests** — `wikitext_tests.blood` (52) and `wikitext_ops_tests.blood` (44); at v0.6 release the full suite was 257 picked / 257 pass under `blood test --engine vm` (269 / 269 at v0.7).
 
 **Acceptance:** parsing, section operations, substitution, cosmetic changes and line diff work as pure functions with no `Wiki` service, covered by tests. ✅
 
 ---
 
-## v0.7 — Files & Commons (planned, next)
+## v0.7.0 — Files & Commons (shipped, partial)
 
-- ⬜ `FilePage`, `file_info` (size, mime, sha1, url, metadata)
-- ⬜ Upload, chunked upload, stash, rotate, overwrite
-- ⬜ File usage listing
+Goal: let bots inspect files, list file history and usage, and upload files from a URL (Commons terminology). All functions below declare `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`.
+
+- ✅ **File models** — `FileInfo { title, exists, url, size, width, height, mime, sha1 }` and `FileRevision { timestamp, user, comment, url, size }`; both derive `std.Json`, `std.Eq` and have `.new()` placeholder constructors (`FileInfo.new()`, `FileRevision.new()`).
+- ✅ **`file_info(title) -> FileInfo`** — `prop=imageinfo&iiprop=url|size|mime|sha1`; a missing file returns `exists = false` with default fields, and `title` falls back to the passed title when the API omits it.
+- ✅ **`file_history(title, limit) -> Vec<FileRevision>`** — `prop=imageinfo&iiprop=timestamp|user|comment|url|size` with `iilimit=50`, follows `iicontinue`, caps at 200 rounds, stops at `limit`, and returns an empty `Vec` with no request for `limit == 0`.
+- ✅ **`upload_from_url(filename, source_url, comment, ignore_warnings) -> str`** — POST `action=upload` with `filename`, `url`, `comment` and a CSRF token; sends `ignorewarnings=1` only when `ignore_warnings` is true; returns the filename on a `Success` result; any other result fails `WikiError.ApiError { code: "upload-failed", info: <result> }`, and a response without an `upload` object fails `ApiError { code: "no-upload-result", .. }`.
+- ✅ **`file_url(title) -> str`** — `file_info(title)?.url` (`""` for a missing file).
+- ✅ **`file_usage(file, limit) -> Vec<Page>`** — Commons-named alias delegating to `image_usage` (same limit/continuation rules).
+- ✅ **Docs** — README ("Files & Commons (v0.7)"), SKILL and ROADMAP updated; models listed; version bumped to `0.7.0` in both `package.blood` files; dependency tag examples use `v0.7.0`; `DEFAULT_USER_AGENT` is `wikibot.blood/0.7.0 (https://github.com/ItsNyoty/wikibot.blood)`.
+- ✅ **Tests** — `files_tests.blood` (12 tests, `Wiki.FilesFake`); full suite 269 picked / 269 pass under `blood test --engine vm`.
+- ⬜ Chunked upload (still planned)
+- ⬜ Upload stash (still planned)
+- ⬜ Image rotation (`action=rotate`) (still planned)
+- ⬜ Full multipart upload / overwrite beyond `upload_from_url`'s `ignorewarnings` flag (still planned)
+
+**Acceptance:** file metadata, history, URL, upload-from-URL and usage listing work through `Wiki.Fake`; chunked upload, stash and rotate remain for a later milestone. 🟡
 
 ---
 
-## v0.8 — Wikidata / Lexemes (planned)
+## v0.8.0 — Wikidata / Lexemes (shipped, partial — current)
 
-- ⬜ `Item`, `Property`, `Lexeme`, `Form`, `Sense`
-- ⬜ Claims: add/remove/change, qualifiers, references, ranks
-- ⬜ Labels / descriptions / aliases, sitelinks
-- ⬜ SPARQL queries
+Goal: let bots read Wikidata entity terms and set labels/descriptions. All functions below declare `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`; call with `Wiki.LiveAt("https://www.wikidata.org/w/api.php", ua, token)` or set `WIKI_API_BASE` to Wikidata's API endpoint.
+
+- ✅ **Models** — `Label { lang, value }`, `Description { lang, value }`, `Alias { lang, value }`, `Sitelink { site, title }`; all derive `std.Json`, `std.Eq` and have `.new()` placeholder constructors (`Label.new()`, `Description.new()`, `Alias.new()`, `Sitelink.new()`).
+- ✅ **Reads (`GET action=wbgetentities`)** — `wd_labels(id) -> Vec<Label>` (`props=labels`), `wd_descriptions(id) -> Vec<Description>` (`props=descriptions`), `wd_aliases(id) -> Vec<Alias>` (`props=aliases`, flattened across languages), `wd_sitelinks(id) -> Vec<Sitelink>` (`props=sitelinks`, `site` falls back to the map key). A missing entity returns an empty `Vec`.
+- ✅ **Writes (`POST action=wbeditentity` with CSRF token)** — `wd_set_label(id, lang, value) -> bool` sends `data` JSON `{"labels":{"<lang>":{"language":"<lang>","value":"<value>"}}}`; `wd_set_description(id, lang, value) -> bool` does the same with `"descriptions"`. Values are JSON-encoded. Empty `lang` fails `WikiError.ApiError { code: "bad-lang", .. }`; a response without an `entity` fails `ApiError { code: "no-entity", .. }`.
+- ✅ **Docs** — README ("Wikidata (v0.8)"), SKILL and ROADMAP updated; models listed; version bumped to `0.8.0` in both `package.blood` files; dependency tag examples use `v0.8.0`; `DEFAULT_USER_AGENT` is `wikibot.blood/0.8.0 (https://github.com/ItsNyoty/wikibot.blood)`.
+- ✅ **Tests** — `wikidata_tests.blood` (12 tests, `Wiki.WikidataFake`); full suite 281 picked / 281 pass under `blood test --engine vm`.
+- ⬜ Claims: add/remove/change (still planned)
+- ⬜ Qualifiers (still planned)
+- ⬜ References (still planned)
+- ⬜ Ranks (still planned)
+- ⬜ SPARQL queries (still planned)
+- ⬜ Lexeme / Form / Sense (still planned)
+- ⬜ `Item`, `Property` entity models (still planned)
+
+**Acceptance:** entity labels, descriptions, aliases and sitelinks read plus label/description setters work through `Wiki.Fake`; claims, qualifiers, references, ranks, SPARQL and Lexeme/Form/Sense remain for later milestones. 🟡
 
 ---
 
-## v0.9 — Reliability & scale (planned)
+## v0.9 — Reliability & scale (planned, next)
 
 - ⬜ `maxlag`, retry/backoff, throttling/rate limiting
 - ⬜ Multi-site / family objects (replace the single `WIKI_API_BASE` assumption)
@@ -221,6 +246,6 @@ Goal: let bots work with wikitext directly, without a wiki or network. All helpe
 ## Constraints / notes
 
 - Blood is pre-alpha (0.0.28): expect syntax churn; pin `toolchain` in `package.blood`.
-- Windows native tests need Clang + MSVC; VM is the fallback (all 257 tests pass under `blood test --engine vm`; the earlier two `page_content` failures were a malformed fake fixture and were fixed).
+- Windows native tests need Clang + MSVC; VM is the fallback (all 281 tests pass under `blood test --engine vm`; the earlier two `page_content` failures were a malformed fake fixture and were fixed).
 - Building on the library: Blood has no `import`/`use`; consumers declare the `Dep` + grants, provide a `Wiki` layer, and prefix every library item with `wikibot.blood.`. Wrappers, own packages on top, custom `Wiki` layers and model wrappers are documented in README and SKILL ("Building on wikibot.blood").
 - Focus on the library; do not copy pywikibot's `scripts/` bot layer — offer examples instead.

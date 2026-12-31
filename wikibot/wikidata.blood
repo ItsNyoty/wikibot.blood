@@ -1,0 +1,306 @@
+namespace wikibot.blood
+
+// Wikidata read helpers (`wbgetentities`) and label/description setters
+// (`wbeditentity`). All functions declare `needs { Wiki }` so tests can
+// provide a fake layer and production can provide `Wiki.LiveAt` pointed at
+// Wikidata's API endpoint.
+
+// ----- Models -----
+
+/// One label of a Wikidata entity in a given language.
+@derive(std.Json, std.Eq)
+pub struct Label {
+    pub lang: str,
+    pub value: str,
+}
+
+/// Creates an empty `Label`.
+pub fn Label.new() -> Label {
+    Label { lang: "", value: "" }
+}
+
+/// One description of a Wikidata entity in a given language.
+@derive(std.Json, std.Eq)
+pub struct Description {
+    pub lang: str,
+    pub value: str,
+}
+
+/// Creates an empty `Description`.
+pub fn Description.new() -> Description {
+    Description { lang: "", value: "" }
+}
+
+/// One alias of a Wikidata entity in a given language.
+@derive(std.Json, std.Eq)
+pub struct Alias {
+    pub lang: str,
+    pub value: str,
+}
+
+/// Creates an empty `Alias`.
+pub fn Alias.new() -> Alias {
+    Alias { lang: "", value: "" }
+}
+
+/// One sitelink of a Wikidata entity (a site key and page title).
+@derive(std.Json, std.Eq)
+pub struct Sitelink {
+    pub site: str,
+    pub title: str,
+}
+
+/// Creates an empty `Sitelink`.
+pub fn Sitelink.new() -> Sitelink {
+    Sitelink { site: "", title: "" }
+}
+
+// ----- Decode targets (local `Wd*` Option-field structs) -----
+
+/// A language/value term as returned inside `labels`/`descriptions`/`aliases`.
+@derive(std.Json)
+pub struct WdTermRaw {
+    pub language: Option<str>,
+    pub value: Option<str>,
+}
+
+/// A sitelink entry as returned inside `sitelinks`.
+@derive(std.Json)
+pub struct WdSitelinkRaw {
+    pub site: Option<str>,
+    pub title: Option<str>,
+}
+
+/// One entity entry in a `wbgetentities` response.
+@derive(std.Json)
+pub struct WdEntityRaw {
+    pub id: Option<str>,
+    pub missing: Option<std.json.Value>,
+    pub labels: Option<Map<str, WdTermRaw>>,
+    pub descriptions: Option<Map<str, WdTermRaw>>,
+    pub aliases: Option<Map<str, Vec<WdTermRaw>>>,
+    pub sitelinks: Option<Map<str, WdSitelinkRaw>>,
+}
+
+/// Top-level `wbgetentities` response envelope.
+@derive(std.Json)
+pub struct WdEntitiesResponse {
+    pub entities: Option<Map<str, WdEntityRaw>>,
+}
+
+/// The `entity` object returned by `wbeditentity`.
+@derive(std.Json)
+pub struct WdEditEntity {
+    pub id: Option<str>,
+}
+
+/// Top-level `wbeditentity` response envelope.
+@derive(std.Json)
+pub struct WdEditResponse {
+    pub entity: Option<WdEditEntity>,
+}
+
+// ----- Helpers -----
+
+/// Fetches a single entity with `props=prop` and returns it, or `None` when the
+/// entity is missing from the response.
+fn wd_get_entity(id: str, prop: str) -> Option<WdEntityRaw> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("wbgetentities", [
+        ("ids", id.clone()),
+        ("props", prop.clone()),
+    ]) ?
+    let parsed: WdEntitiesResponse = decode_body<WdEntitiesResponse>(resp.body) ?
+    match parsed.entities {
+        .Some(m) => match m.get_cloned(id.clone()) {
+            .Some(entity) => match entity.missing {
+                .Some(_) => .None,
+                .None => .Some(entity),
+            },
+            .None => .None,
+        },
+        .None => .None,
+    }
+}
+
+/// Builds the `data` JSON payload for setting a single label or description:
+/// `{"<kind>":{"<lang>":{"language":"<lang>","value":<json-encoded value>}}}`.
+fn wd_term_data(kind: str, lang: str, value: str) -> str {
+    let encoded = std.json.encode(value.clone())
+    "{\"${kind}\":{\"${lang}\":{\"language\":\"${lang}\",\"value\":${encoded}}}}"
+}
+
+/// Decodes a `wbeditentity` response body and returns true when it contains
+/// an entity.
+fn wd_edit_result(body: str) -> bool fails { WikiError, std.json.Bad } {
+    let parsed: WdEditResponse = decode_body<WdEditResponse>(body) ?
+    match parsed.entity {
+        .Some(_) => true,
+        .None => fail WikiError.ApiError { code: "no-entity", info: "response has no entity" },
+    }
+}
+
+// ----- Reads -----
+
+/// Fetches the labels of entity `id` (`props=labels`).
+/// Returns an empty Vec when the entity is missing or has no labels.
+pub fn wd_labels(id: str) -> Vec<Label> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<Label>()
+    match wd_get_entity(id, "labels") ? {
+        .Some(entity) => match entity.labels {
+            .Some(m) => {
+                let keys = m.keys_view().to_vec()
+                let i: u64 = 0
+                loop (i: u64 = i) {
+                    if i >= keys.len() { break }
+                    let k = keys.get_cloned(i) ?? ""
+                    match m.get_cloned(k.clone()) {
+                        .Some(term) => out.push(Label {
+                            lang: term.language ?? k.clone(),
+                            value: term.value ?? "",
+                        }),
+                        .None => (),
+                    }
+                    continue(i + 1)
+                }
+            },
+            .None => (),
+        },
+        .None => (),
+    }
+    out
+}
+
+/// Fetches the descriptions of entity `id` (`props=descriptions`).
+/// Returns an empty Vec when the entity is missing or has no descriptions.
+pub fn wd_descriptions(id: str) -> Vec<Description> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<Description>()
+    match wd_get_entity(id, "descriptions") ? {
+        .Some(entity) => match entity.descriptions {
+            .Some(m) => {
+                let keys = m.keys_view().to_vec()
+                let i: u64 = 0
+                loop (i: u64 = i) {
+                    if i >= keys.len() { break }
+                    let k = keys.get_cloned(i) ?? ""
+                    match m.get_cloned(k.clone()) {
+                        .Some(term) => out.push(Description {
+                            lang: term.language ?? k.clone(),
+                            value: term.value ?? "",
+                        }),
+                        .None => (),
+                    }
+                    continue(i + 1)
+                }
+            },
+            .None => (),
+        },
+        .None => (),
+    }
+    out
+}
+
+/// Fetches all aliases of entity `id` (`props=aliases`), flattened across
+/// languages. Returns an empty Vec when the entity is missing or has no aliases.
+pub fn wd_aliases(id: str) -> Vec<Alias> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<Alias>()
+    match wd_get_entity(id, "aliases") ? {
+        .Some(entity) => match entity.aliases {
+            .Some(m) => {
+                let keys = m.keys_view().to_vec()
+                let i: u64 = 0
+                loop (i: u64 = i) {
+                    if i >= keys.len() { break }
+                    let k = keys.get_cloned(i) ?? ""
+                    match m.get_cloned(k.clone()) {
+                        .Some(terms) => {
+                            let j: u64 = 0
+                            loop (j: u64 = j) {
+                                if j >= terms.len() { break }
+                                match terms.get_cloned(j) {
+                                    .Some(term) => out.push(Alias {
+                                        lang: term.language ?? k.clone(),
+                                        value: term.value ?? "",
+                                    }),
+                                    .None => (),
+                                }
+                                continue(j + 1)
+                            }
+                        },
+                        .None => (),
+                    }
+                    continue(i + 1)
+                }
+            },
+            .None => (),
+        },
+        .None => (),
+    }
+    out
+}
+
+/// Fetches the sitelinks of entity `id` (`props=sitelinks`).
+/// `site` comes from the entry's `site` field and falls back to the map key.
+/// Returns an empty Vec when the entity is missing or has no sitelinks.
+pub fn wd_sitelinks(id: str) -> Vec<Sitelink> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<Sitelink>()
+    match wd_get_entity(id, "sitelinks") ? {
+        .Some(entity) => match entity.sitelinks {
+            .Some(m) => {
+                let keys = m.keys_view().to_vec()
+                let i: u64 = 0
+                loop (i: u64 = i) {
+                    if i >= keys.len() { break }
+                    let k = keys.get_cloned(i) ?? ""
+                    match m.get_cloned(k.clone()) {
+                        .Some(sl) => out.push(Sitelink {
+                            site: sl.site ?? k.clone(),
+                            title: sl.title ?? "",
+                        }),
+                        .None => (),
+                    }
+                    continue(i + 1)
+                }
+            },
+            .None => (),
+        },
+        .None => (),
+    }
+    out
+}
+
+// ----- Writes -----
+
+/// Sets the label of entity `id` in language `lang` to `value` (`wbeditentity`).
+/// Fails with `WikiError.ApiError { code: "bad-lang", .. }` when `lang` is empty,
+/// and `{ code: "no-entity", .. }` when the response contains no entity.
+pub fn wd_set_label(id: str, lang: str, value: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+    if lang.is_empty() {
+        fail WikiError.ApiError { code: "bad-lang", info: "language code is required" }
+    }
+    let token = edit_token() ?
+    let data = wd_term_data("labels", lang, value)
+    let resp = Wiki.request_post("wbeditentity", [
+        ("id", id.clone()),
+        ("data", data),
+        ("token", token.token),
+    ]) ?
+    wd_edit_result(resp.body) ?
+}
+
+/// Sets the description of entity `id` in language `lang` to `value`
+/// (`wbeditentity`). Fails with `WikiError.ApiError { code: "bad-lang", .. }`
+/// when `lang` is empty, and `{ code: "no-entity", .. }` when the response
+/// contains no entity.
+pub fn wd_set_description(id: str, lang: str, value: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+    if lang.is_empty() {
+        fail WikiError.ApiError { code: "bad-lang", info: "language code is required" }
+    }
+    let token = edit_token() ?
+    let data = wd_term_data("descriptions", lang, value)
+    let resp = Wiki.request_post("wbeditentity", [
+        ("id", id.clone()),
+        ("data", data),
+        ("token", token.token),
+    ]) ?
+    wd_edit_result(resp.body) ?
+}
