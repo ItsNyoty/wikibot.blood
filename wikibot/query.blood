@@ -58,7 +58,7 @@ pub fn search(query: str, limit: u64) -> Vec<SearchResult> needs { Wiki } fails 
     let params = clone_params(base)
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: SearchEnvelope = decode_body<SearchEnvelope>(resp.body) ?
         match parsed.query {
@@ -128,7 +128,7 @@ pub fn prefixsearch(prefix: str, limit: u64) -> Vec<SearchSuggestion> needs { Wi
     let params = clone_params(base)
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: PrefixEnvelope = decode_body<PrefixEnvelope>(resp.body) ?
         match parsed.query {
@@ -194,7 +194,7 @@ pub fn allpages(prefix: str, limit: u64) -> Vec<Page> needs { Wiki } fails { Wik
     let params = clone_params(base)
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: AllPagesEnvelope = decode_body<AllPagesEnvelope>(resp.body) ?
         match parsed.query {

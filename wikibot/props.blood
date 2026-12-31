@@ -159,7 +159,7 @@ pub fn langlinks(title: str) -> Vec<LangLink> needs { Wiki } fails { WikiError, 
     let out = Vec.new<LangLink>()
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: PropsLangEnvelope = decode_body<PropsLangEnvelope>(resp.body) ?
         match parsed.query {
@@ -208,7 +208,7 @@ pub fn extlinks(title: str) -> Vec<ExtLink> needs { Wiki } fails { WikiError, st
     let out = Vec.new<ExtLink>()
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: PropsExtEnvelope = decode_body<PropsExtEnvelope>(resp.body) ?
         match parsed.query {
@@ -255,7 +255,7 @@ pub fn coordinates(title: str) -> Vec<Coordinate> needs { Wiki } fails { WikiErr
     let out = Vec.new<Coordinate>()
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: PropsCoordEnvelope = decode_body<PropsCoordEnvelope>(resp.body) ?
         match parsed.query {

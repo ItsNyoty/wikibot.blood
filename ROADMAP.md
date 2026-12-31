@@ -20,7 +20,7 @@ Repo: https://github.com/ItsNyoty/wikibot.blood · Wiki: https://github.com/ItsN
 - ✅ `edit_token`, `login_token`, `login` (user + BotPasswords)
 - ✅ `LoginMethod`, `LoginResult`, `WikiError`
 - ✅ Models: `Page`, `PageContent`, `Revision`, `User`, `SiteInfo`, `EditToken`
-- ✅ README, `skills/wikibot-blood/SKILL.md`, tests (suite at release: 126/126 on VM)
+- ✅ README, `skills/wikibot-blood/SKILL.md`, tests (initial suite; per-release counts are listed under each shipped milestone below)
 - 🟡 Session cookies not persisted (cookie jar missing) — carried into v0.4
 - 🟡 API-level errors not mapped to `WikiError.ApiError` — fixed in v0.2
 
@@ -34,12 +34,12 @@ Goal: make read/edit reliable and useful on real wikis.
 - ✅ **Edit options** — `EditOptions` + `edit_page_with` / `create_page_with`: minor edit, bot flag, watch/unwatch, section, `sectiontitle` (with `section = Some("new")`), `baserevid` (conflict detection), content model. `edit_page` / `create_page` remain as simple wrappers; `create_page` / `create_page_with` send `createonly=1`.
 - ✅ **Edits via POST** — `edit_page`, `edit_page_with`, `create_page`, `create_page_with` send `action=edit` as a form-encoded POST through `Wiki.request_post` (MediaWiki rejects edit over GET; `Wiki.request` is GET only, and `login` also uses `request_post`).
 - ✅ **Revision history** — `page_revisions(title, limit)` (newest first, `limit` clamped to `1..=500`) and `diff_revisions(from_revid, to_revid)` (HTML diff via `action=compare`).
-- ✅ **Page info** — `page_info(title)` returns `PageInfo` (`exists`, `is_redirect`, namespace, size, pageid, lastrevid, contentmodel); `size` prefers MediaWiki's `length` field with `size` fallback.
+- ✅ **Page info** — `page_info(title)` returns `PageInfo` (`exists`, `is_redirect`, `ns` (namespace id), `size`, `pageid`, `lastrevid`, `contentmodel`); `size` prefers MediaWiki's `length` field with `size` fallback.
 - ✅ **Retry on `badtoken` / edit conflict** — `badtoken` re-fetches the token and retries once; `editconflict` surfaces as `WikiError.EditConflict`.
-- ✅ **`nochange` / `missing` / `invalid` parsing** — `EditResult` carries `nochange` and `title`; `nochange: true` maps to `EditOutcome.result == "NoChange"` with `newrevid == 0`, and `EditOutcome.title` uses the server title when present. `page_content` / `page_revisions` return `PageNotFound` for `missing: true` and `InvalidTitle` for `invalid: true`; `page_info` returns `exists: false` for either (true only when `pageid > 0`).
+- ✅ **`nochange` / `missing` / `invalid` parsing** — `EditResult` carries `nochange` and `title`; `nochange: true` maps to `EditOutcome.result == "NoChange"`, and `newrevid` falls back to `oldrevid` (`edit.newrevid ?? edit.oldrevid ?? 0`), so it is `0` only when both are absent; `EditOutcome.title` uses the server title when present. `page_content` / `page_revisions` return `PageNotFound` for `missing: true` and `InvalidTitle` for `invalid: true`; `page_info` returns `exists: false` for either (true only when `pageid > 0`).
 - ✅ **URL encoding** — `api_url` percent-encodes query keys and values via `std.url.encode_component`, so titles with `&`, `#`, `+`, spaces or non-ASCII text work.
-- ✅ **API shape decided** — title-string helper functions (`page_content("Title")`, `edit_page("Title", ...)`, `page_info("Title")`, …) are the canonical API. The `Page` struct is a plain data model with no first-class page-object methods. Documented in README.
-- ✅ README updated (edit options, page info, revisions, diffs, error mapping); suite at release: 126 picked / 126 pass under `blood test --engine vm` (the earlier two `page_content` failures were a malformed fake fixture and were fixed)
+- ✅ **API shape decided** — title-string helper functions (`page_content("Title")`, `edit_page("Title", ...)`, `page_info("Title")`, …) are the canonical API. The `Page` struct is a plain data model with `Page.new()` and the `Page.label(p)` display helper, and no action methods. Documented in README.
+- ✅ README updated (edit options, page info, revisions, diffs, error mapping); suite at release: 46 picked / 46 pass under `blood test --engine vm` (the earlier two `page_content` failures were a malformed fake fixture and were fixed)
 
 **Acceptance:** editing with options works; conflict surfaces as `WikiError.EditConflict`; history listing works against `Wiki.Fake`. ✅
 
@@ -55,10 +55,10 @@ Goal: let users find and enumerate content.
 - ✅ **Graphs** — `category_members(category, limit)`, `embedded_in(template, limit)`, `backlinks(page, limit)`, `links_here(page, limit)` (`prop=linkshere`), `image_usage(file, limit)`, all returning `Vec<Page>`.
 - ✅ **Batching + continuation** — every list function that takes `limit` returns at most `limit` items, follows MediaWiki `continue` across requests automatically (string and numeric offsets via `std.json.Value`), uses 500-item chunks except search (50) and prefixsearch (20), caps at 200 rounds, and returns an empty `Vec` without a request for `limit == 0`. `page_info_many(titles)` batches 50 titles per request joined with `|` and reports missing/invalid titles as `exists: false`.
 - ✅ **Paging helpers** — `continue_params(body)`, `next_params(base, body)`, `clone_params(params)` in `paging.blood`.
-- ✅ **Generator combinations** — pure helpers `intersect_pages(a, b)`, `union_pages(a, b)`, `filter_pages(pages, keep)` (dedupe by title, preserve order).
-- ✅ **Page props** — `page_props(title)`, `langlinks(title)`, `extlinks(title)`, `coordinates(title)` with their own continuation loops.
+- ✅ **Generator combinations** — pure helpers `intersect_pages(a, b)`, `union_pages(a, b)` (both dedupe by title and preserve order) and `filter_pages(pages, keep)` (keeps pages where `keep` is true, preserves order, no dedupe).
+- ✅ **Page props** — `page_props(title)` is a single request (no continuation); `langlinks(title)`, `extlinks(title)` and `coordinates(title)` follow their own continuation loops.
 - ✅ **Models** — `SearchResult`, `SearchSuggestion`, `PageProp`, `LangLink`, `ExtLink`, `Coordinate`, `RecentChange`, `NewPage`, `LogEvent`, `Contribution` (all derive `std.Json` and `std.Eq`).
-- ✅ README, ROADMAP and skill updated; suite at release: 126 picked / 126 pass under `blood test --engine vm` (no failing tests; the earlier two VM `page_content` failures were a malformed fake fixture and were fixed). Test files: `query_tests.blood` (`Wiki.QueryFake`), `props_tests.blood` (`Wiki.PropsFake`), `feed_tests.blood` (`Wiki.FeedFake`), `graph_tests.blood` (`Wiki.GraphFake`).
+- ✅ README, ROADMAP and skill updated; suite at release: 84 picked / 84 pass under `blood test --engine vm` (no failing tests; the earlier two VM `page_content` failures were a malformed fake fixture and were fixed). Test files: `query_tests.blood` (`Wiki.QueryFake`, `Wiki.QueryEmptyRandomFake`), `props_tests.blood` (`Wiki.PropsFake`), `feed_tests.blood` (`Wiki.FeedFake`), `graph_tests.blood` (`Wiki.GraphFake`).
 
 **Acceptance:** all list helpers paginate via `continue`; tests cover multi-response continuation. ✅
 
@@ -81,11 +81,11 @@ Goal: real authenticated bots.
 - ⬜ Cross-wiki / CentralAuth notes (still planned)
 - ⬜ Auto-wire OAuth 1.0a signing into `Wiki.Live` (builder is available, wiring is still planned)
 - ✅ **Default `Wiki.Fake` fixtures** — `meta=userinfo` (anonymous default) and tokens `login`, `csrf`, `patrol` (`test-patrol-token`), `watch` (`test-watch-token`), `rollback` (`test-rollback-token`); unknown token types return an empty token map (so `token(kind)` fails `InvalidToken`).
-- ✅ README, ROADMAP and skill updated; tests at release: 126 picked / 126 pass under `blood test --engine vm` (all passing). New test files: `service_tests.blood` (`Wiki.Fake` fixtures for userinfo/tokens), `tokens_tests.blood` (`Wiki.TokensFake`, `Wiki.TokensAnonFake`), `auth_tests.blood` (`Wiki.AuthUserFake`, `Wiki.AuthAnonFake`, `Wiki.AuthBlockedFake`, `Wiki.AuthNoUserinfoFake`, `Wiki.AuthEmptyQueryFake`, `Wiki.AuthLoginFake`), `oauth_tests.blood` (pure); existing test files updated for `UserBlocked`.
+- ✅ README, ROADMAP and skill updated; tests at release: 127 picked / 127 pass under `blood test --engine vm` (all passing). New test files: `service_tests.blood` (`Wiki.Fake` fixtures for userinfo/tokens), `tokens_tests.blood` (`Wiki.TokensFake`, `Wiki.TokensAnonFake`), `auth_tests.blood` (`Wiki.AuthUserFake`, `Wiki.AuthAnonFake`, `Wiki.AuthBlockedFake`, `Wiki.AuthNoUserinfoFake`, `Wiki.AuthEmptyQueryFake`, `Wiki.AuthLoginFake`), `oauth_tests.blood` (pure); existing test files updated for `UserBlocked`.
 
 ### OAuth grants (scopes) — OAuth 1.0a and OAuth 2.0
 
-Both OAuth 1.0a and OAuth 2.0 consumers choose from the same set of applicable grants when registering the tool. For OAuth 2.0 the resulting access token carries them and `Wiki.Live` sends it as `Authorization: Bearer <token>` when `WIKI_ACCESS_TOKEN` is set; for OAuth 1.0a the same grants apply to the consumer's access token, which is signed into each request (see `oauth1_header`). Document and cover each grant so bot authors know what their token can do:
+Both OAuth 1.0a and OAuth 2.0 consumers choose from the same set of applicable grants when registering the tool. For OAuth 2.0 the resulting access token carries them and `Wiki.Live` sends it as `Authorization: Bearer <token>` when `WIKI_ACCESS_TOKEN` is set; for OAuth 1.0a the same grants apply to the consumer's access token; signing is **not** auto-wired into `Wiki.Live` yet — your own client signs that access token into each request using `oauth1_header`. Document and cover each grant so bot authors know what their token can do:
 
 **Read & basic**
 - ⬜ Basic rights

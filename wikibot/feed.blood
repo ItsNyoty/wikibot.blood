@@ -171,7 +171,7 @@ pub fn recent_changes(limit: u64) -> Vec<RecentChange> needs { Wiki } fails { Wi
     let params = clone_params(base)
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: FeedRcEnvelope = decode_body<FeedRcEnvelope>(resp.body) ?
         match parsed.query {
@@ -217,7 +217,7 @@ pub fn new_pages(limit: u64) -> Vec<NewPage> needs { Wiki } fails { WikiError, s
     let params = clone_params(base)
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: FeedRcEnvelope = decode_body<FeedRcEnvelope>(resp.body) ?
         match parsed.query {
@@ -271,7 +271,7 @@ pub fn log_events(limit: u64) -> Vec<LogEvent> needs { Wiki } fails { WikiError,
     let params = clone_params(base)
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: FeedLogEnvelope = decode_body<FeedLogEnvelope>(resp.body) ?
         match parsed.query {
@@ -327,7 +327,7 @@ pub fn user_contribs(user: str, limit: u64) -> Vec<Contribution> needs { Wiki } 
     let params = clone_params(base)
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: FeedUcEnvelope = decode_body<FeedUcEnvelope>(resp.body) ?
         match parsed.query {

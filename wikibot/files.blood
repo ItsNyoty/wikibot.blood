@@ -165,7 +165,7 @@ pub fn file_history(title: str, limit: u64) -> Vec<FileRevision> needs { Wiki } 
     let params = clone_params(base)
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: FilesEnvelope = decode_body<FilesEnvelope>(resp.body) ?
         match parsed.query {

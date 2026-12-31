@@ -108,7 +108,7 @@ pub fn category_members(category: str, limit: u64) -> Vec<Page> needs { Wiki } f
     let params = clone_params(base)
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: GraphCategoryEnvelope = decode_body<GraphCategoryEnvelope>(resp.body) ?
         match parsed.query.categorymembers {
@@ -136,7 +136,7 @@ pub fn embedded_in(template: str, limit: u64) -> Vec<Page> needs { Wiki } fails 
     let params = clone_params(base)
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: GraphEmbeddedEnvelope = decode_body<GraphEmbeddedEnvelope>(resp.body) ?
         match parsed.query.embeddedin {
@@ -164,7 +164,7 @@ pub fn backlinks(page: str, limit: u64) -> Vec<Page> needs { Wiki } fails { Wiki
     let params = clone_params(base)
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: GraphBacklinksEnvelope = decode_body<GraphBacklinksEnvelope>(resp.body) ?
         match parsed.query.backlinks {
@@ -192,7 +192,7 @@ pub fn links_here(page: str, limit: u64) -> Vec<Page> needs { Wiki } fails { Wik
     let params = clone_params(base)
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: GraphLinksEnvelope = decode_body<GraphLinksEnvelope>(resp.body) ?
         match parsed.query.pages {
@@ -228,7 +228,7 @@ pub fn image_usage(file: str, limit: u64) -> Vec<Page> needs { Wiki } fails { Wi
     let params = clone_params(base)
     let rounds: u64 = 0
     loop (rounds: u64 = rounds) {
-        if rounds > 200 { break }
+        if rounds >= 200 { break }
         let resp = Wiki.request("query", clone_params(params)) ?
         let parsed: GraphImageUsageEnvelope = decode_body<GraphImageUsageEnvelope>(resp.body) ?
         match parsed.query.imageusage {

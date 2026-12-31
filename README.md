@@ -183,7 +183,7 @@ A layer can add caching, logging, rate limiting, or canned responses for tests. 
 
 ### 4. Higher-level models
 
-`Page` (and the other models) are plain data structs with no page-object methods. Wrap them in your own struct with methods that call library functions:
+`Page` (and the other models) are plain data structs with no action methods — just fields, `.new()` placeholder constructors on most models, and the `Page.label(p)` display helper (`"<title> (ns:<ns>)"`). Wrap them in your own struct with methods that call library functions:
 
 ```rust
 namespace mybot.wiki
@@ -410,7 +410,7 @@ let outcome = wikibot.blood.edit_page_with("My sandbox", "Hello from wikibot.blo
 
 `edit_page_with` retries **once** automatically if MediaWiki rejects the token (`badtoken`): it fetches a fresh token and submits again. If the page changed underneath you (`editconflict`), the call fails with `WikiError.EditConflict`.
 
-When you submit the same text that is already on the page (for example with a non-minor edit), MediaWiki may answer `{"edit":{"result":"Success","nochange":true,...}}` with no `newrevid`. The library maps `nochange: true` to `EditOutcome.result == "NoChange"` and `newrevid == 0`. `EditOutcome.title` uses the title returned by the server when present, falling back to the title you passed in.
+When you submit the same text that is already on the page (for example with a non-minor edit), MediaWiki may answer `{"edit":{"result":"Success","nochange":true,...}}` with no `newrevid`. The library maps `nochange: true` to `EditOutcome.result == "NoChange"`. `newrevid` falls back to `oldrevid` (`edit.newrevid ?? edit.oldrevid ?? 0`), so it is `0` only when both `newrevid` and `oldrevid` are absent. `EditOutcome.title` uses the title returned by the server when present, falling back to the title you passed in.
 
 ## Creating a page
 
@@ -432,7 +432,7 @@ let created = wikibot.blood.create_page_with("My new page", "Welcome!", opts) ?
 
 ## Page info
 
-`page_info(title)` asks MediaWiki for basic facts about a page (`prop=info`). It does **not** fail for a missing or invalid page — check `exists` instead (`exists` is true only when `pageid > 0` and the page is neither missing nor invalid):
+`page_info(title)` asks MediaWiki for basic facts about a page (`prop=info`). When the response contains a page entry, it does **not** fail for a missing or invalid page — it returns `exists: false` instead (`exists` is true only when `pageid > 0` and the page is neither missing nor invalid). It still fails with `WikiError.PageNotFound` if the response has no `pages` list (or the list is empty).
 
 ```rust
 let info = wikibot.blood.page_info("Blood (programming language)") ?
@@ -548,7 +548,7 @@ Three pure helpers (no `Wiki` needed) combine `Vec<Page>` results, for example a
 
 - `intersect_pages(a, b)` — pages from `a` whose title also appears in `b`, in `a` order, deduped.
 - `union_pages(a, b)` — concatenation of `a` and `b`, deduped by title, first-seen order kept.
-- `filter_pages(pages, keep)` — pages where `keep(page)` is true, order preserved.
+- `filter_pages(pages, keep)` — pages where `keep(page)` is true, order preserved (no dedupe).
 
 ### Paging helpers
 
@@ -656,7 +656,7 @@ let text = "Intro\n== History ==\nBorn in [[Paris|the capital]].\n{{Infobox|name
 let links = wikibot.blood.parse_links(text)        // [{ target: "Paris", label: "the capital" }]
 let cats = wikibot.blood.parse_categories(text)    // [{ name: "Cities", sortkey: "Paris" }]
 let templates = wikibot.blood.parse_templates(text)
-// [{ name: "Infobox", params: [{ name: "name", value: "Blood" }, { name: "1", value: "nested={{X|y}}" }] }]
+// [{ name: "Infobox", params: [{ name: "name", value: "Blood" }, { name: "1", value: "1" }, { name: "nested", value: "{{X|y}}" }] }]
 let params = wikibot.blood.parse_parameters(text)  // [{ name: "author", default: "anon" }]
 let sections = wikibot.blood.parse_sections(text)  // intro (level 0) + "History" (level 2)
 ```
@@ -684,7 +684,9 @@ let page = "== History ==\nOld body\n\n== See also ==\n* [[A]]\n"
 let body = wikibot.blood.extract_section(page, "History") ?? ""   // "Old body"
 let updated = wikibot.blood.replace_section(page, "History", "New body\n")
 let added = wikibot.blood.replace_section(page, "Notes", "A note\n")
-// append when absent: "== Notes ==\n\nA note\n" section added at the end
+// append when absent: "\n== Notes ==\n\nA note\n\n" is appended after the existing text
+// (a newline is added first if the text lacks one, then "\n== <heading> ==\n\n<new_body>\n"),
+// so the new section starts after a blank line
 
 let filled = wikibot.blood.substitute("Hello {{{name|world}}}!", [("name", "Blood")])  // "Hello Blood!"
 let kept = wikibot.blood.substitute("{{{unknown}}}", [("name", "Blood")])               // "{{{unknown}}}"
@@ -838,11 +840,11 @@ let meta = wikibot.blood.metawiki()   // https://meta.wikimedia.org/w/api.php
 
 ## API shapes: title-string helpers
 
-The canonical API is a set of plain functions that take a **title string**: `page_content("Title")`, `page_info("Title")`, `page_revisions("Title", 10)`, `edit_page("Title", ...)`, and so on. There is no first-class `Page` object with methods; the `Page` struct is just a data model you can pass around or decode. This keeps every call explicit and easy to test with `Wiki.Fake`.
+The canonical API is a set of plain functions that take a **title string**: `page_content("Title")`, `page_info("Title")`, `page_revisions("Title", 10)`, `edit_page("Title", ...)`, and so on. There is no first-class `Page` object with action methods; the `Page` struct is just a data model you can pass around or decode (it has `Page.new()` and the `Page.label(p)` display helper, returning `"<title> (ns:<ns>)"`). This keeps every call explicit and easy to test with `Wiki.Fake`.
 
 ## Errors
 
-Every function that calls the API `fails { WikiError }`. Handle what matters:
+Every function that calls the API `fails { WikiError, std.json.Bad }`. Handle what matters:
 
 ```rust
 match wikibot.blood.page_content("No such page xyzzy") {
@@ -867,7 +869,7 @@ How API errors are handled:
   - any other code → `WikiError.ApiError { code, info }`.
 - **Edit conflicts** (`editconflict`, e.g. when `baserevid` is stale) become `WikiError.EditConflict`. `edit_impl` (behind `edit_page`, `edit_page_with`, `create_page`, `create_page_with`) uses the same `api_error_to_wiki_error` mapping, so an auth or block failure on edit surfaces as `NotLoggedIn` / `UserBlocked`.
 - **`badtoken`** (a stale or rejected CSRF token) is retried **once** automatically with a fresh token before failing.
-- **Missing or invalid pages**: `page_content` and `page_revisions` fail with `WikiError.PageNotFound` for a page with `missing: true` and `WikiError.InvalidTitle { title }` for `invalid: true`; `page_info` instead returns `exists: false` for either.
+- **Missing or invalid pages**: `page_content` and `page_revisions` fail with `WikiError.PageNotFound` for a page with `missing: true` and `WikiError.InvalidTitle { title }` for `invalid: true`; `page_info` instead returns `exists: false` for either when a page entry is present (it still fails `WikiError.PageNotFound` if the response has no `pages` list or the list is empty).
 
 If you need to inspect an error body yourself, `api_error_of(body)` returns `Option<ApiErrorObject>` (with `code` and `info`).
 
@@ -890,6 +892,8 @@ test "page_content reads wikitext" {
 For finer control (errors, `badtoken`, edit conflicts, specific option checks), define your own layer implementing `Wiki`:
 
 ```rust
+namespace mywiki
+
 layer Wiki.MyFake: wikibot.blood.Wiki {
     fn request(action: str, params: Vec<(str, str)>) -> wikibot.blood.ApiResponse fails { wikibot.blood.WikiError } {
         // return ApiResponse { ok: true, body: "..." } for the actions you need
@@ -900,7 +904,7 @@ layer Wiki.MyFake: wikibot.blood.Wiki {
 }
 ```
 
-Then `provide { wikibot.blood.Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes — `Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`. The v0.4 tests add `Wiki.TokensFake` / `Wiki.TokensAnonFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthNoUserinfoFake` / `Wiki.AuthEmptyQueryFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), the pure OAuth tests in `oauth_tests.blood`, and `service_tests.blood` covering the default `Wiki.Fake` fixtures (`user_info`, `token("patrol"|"watch"|"rollback")`, unknown token types, `login_token`, `edit_token`). The v0.5 tests add `Wiki.PageActionFake` / `Wiki.PageActionMoveCheckFake` (`page_actions_tests.blood`), `Wiki.UsersFake` / `Wiki.UsersStaleTokenFake` (`users_tests.blood`) and `Wiki.WatchFake` (`watchlist_tests.blood`). The v0.6 tests are pure string tests: `wikitext_tests.blood` (52 tests for parsing links, categories, parameters, templates and sections) and `wikitext_ops_tests.blood` (44 tests for section extract/replace, substitution, cosmetic changes and line diff). The v0.7 tests add `Wiki.FilesFake` in `wikibot/files_tests.blood` (12 tests covering `file_info`, `file_url`, `file_history` continuation/limits, `upload_from_url`, `file_usage` and error mapping). The v0.8 tests add `Wiki.WikidataFake` in `wikibot/wikidata_tests.blood` (12 tests covering `wd_labels`, `wd_descriptions`, `wd_aliases`, `wd_sitelinks`, missing entities, `wd_set_label` / `wd_set_description` data + token, JSON value encoding, `bad-lang` / `no-entity` errors and API error mapping). The v0.9 tests are pure (no `Wiki` layer): `wikibot/reliability_tests.blood` (26 tests for `retry_delay_ms`, `retry_plan`, `is_retryable_status`, `retry_after_seconds` and `maxlag_ok`) and `wikibot/sites_tests.blood` (15 tests for `WikiSite`, `wikipedia`, `wikidata`, `commons`, `metawiki` and `api_base_from_page_url`).
+Then `provide { mywiki.Wiki.MyFake }` (your own namespace, not `wikibot.blood.`). See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes — `Wiki.QueryFake`, `Wiki.QueryEmptyRandomFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`. The v0.4 tests add `Wiki.TokensFake` / `Wiki.TokensAnonFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthNoUserinfoFake` / `Wiki.AuthEmptyQueryFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), the pure OAuth tests in `oauth_tests.blood`, and `service_tests.blood` covering the default `Wiki.Fake` fixtures (`user_info`, `token("patrol"|"watch"|"rollback")`, unknown token types, `login_token`, `edit_token`). The v0.5 tests add `Wiki.PageActionFake` / `Wiki.PageActionMoveCheckFake` (`page_actions_tests.blood`), `Wiki.UsersFake` / `Wiki.UsersStaleTokenFake` (`users_tests.blood`) and `Wiki.WatchFake` (`watchlist_tests.blood`). The v0.6 tests are pure string tests: `wikitext_tests.blood` (52 tests for parsing links, categories, parameters, templates and sections) and `wikitext_ops_tests.blood` (44 tests for section extract/replace, substitution, cosmetic changes and line diff). The v0.7 tests add `Wiki.FilesFake` in `wikibot/files_tests.blood` (12 tests covering `file_info`, `file_url`, `file_history` continuation/limits, `upload_from_url`, `file_usage` and error mapping). The v0.8 tests add `Wiki.WikidataFake` in `wikibot/wikidata_tests.blood` (12 tests covering `wd_labels`, `wd_descriptions`, `wd_aliases`, `wd_sitelinks`, missing entities, `wd_set_label` / `wd_set_description` data + token, JSON value encoding, `bad-lang` / `no-entity` errors and API error mapping). The v0.9 tests are pure (no `Wiki` layer): `wikibot/reliability_tests.blood` (26 tests for `retry_delay_ms`, `retry_plan`, `is_retryable_status`, `retry_after_seconds` and `maxlag_ok`) and `wikibot/sites_tests.blood` (15 tests for `WikiSite`, `wikipedia`, `wikidata`, `commons`, `metawiki` and `api_base_from_page_url`).
 
 At v0.9 the suite picks 322 tests under `blood test --engine vm`: all 322 pass. (The earlier two VM `page_content` failures were a malformed fake fixture and were fixed.)
 
@@ -908,12 +912,12 @@ At v0.9 the suite picks 322 tests under `blood test --engine vm`: all 322 pass. 
 
 | Model | What it holds |
 |---|---|
-| `wikibot.blood.Page` | `pageid`, `ns`, `title` (data model only — no page-object methods) |
+| `wikibot.blood.Page` | `pageid`, `ns`, `title` (data model only — `.new()` constructor and `Page.label(p)` display helper; no action methods) |
 | `wikibot.blood.PageContent` | `pageid`, `title`, `revid`, `text` (the wikitext) |
 | `wikibot.blood.PageInfo` | `pageid`, `ns`, `title`, `exists`, `is_redirect`, `size`, `lastrevid`, `contentmodel` |
 | `wikibot.blood.Revision` | `revid`, `parentid`, `user`, `timestamp`, `comment` |
 | `wikibot.blood.EditOptions` | `summary`, `minor`, `bot`, `watch`, `section`, `sectiontitle`, `baserevid`, `content_model` |
-| `wikibot.blood.EditOutcome` | `pageid`, `title`, `oldrevid`, `newrevid`, `result` (`"Success"` or `"NoChange"`; MediaWiki `nochange: true` maps to `"NoChange"` with `newrevid == 0`) |
+| `wikibot.blood.EditOutcome` | `pageid`, `title`, `oldrevid`, `newrevid`, `result` (`"Success"` or `"NoChange"`; MediaWiki `nochange: true` maps to `"NoChange"`, and `newrevid` falls back to `oldrevid`, or `0` only when both are absent) |
 | `wikibot.blood.User` | `name`, `id`, `groups` |
 | `wikibot.blood.SiteInfo` | `sitename`, `server`, `wikiid`, `generator` |
 | `wikibot.blood.EditToken` | `token` (any token returned by `token(kind)` / `edit_token()` / `login_token()`, etc.) |
@@ -946,7 +950,7 @@ At v0.9 the suite picks 322 tests under `blood test --engine vm`: all 322 pass. 
 | `wikibot.blood.Sitelink` | `site`, `title` (one Wikidata sitelink from `wd_sitelinks`; derives `std.Json`, `std.Eq`; has `Sitelink.new()`) |
 | `wikibot.blood.WikiSite` | `name`, `api_base` (a site/family from `sites.blood`; derives `std.Json`, `std.Eq`; has `WikiSite.new()`) |
 
-The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. `UserInfo` (v0.4) also derives `std.Json` and `std.Eq` and has `wikibot.blood.UserInfo.new()`; `OAuth1Credentials` derives `std.Eq` and is built as a struct literal. The v0.6 wikitext models (`Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`, `DiffLine`) are pure data structs that all derive `std.Json` and `std.Eq`; the six scanner models in `wikitext.blood` each have a `.new()` constructor (e.g. `wikibot.blood.Section.new()`), while `DiffLine` has no `.new()`. The v0.7 file models (`wikibot.blood.FileInfo`, `wikibot.blood.FileRevision`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor (`wikibot.blood.FileInfo.new()`, `wikibot.blood.FileRevision.new()`). The v0.8 Wikidata models (`wikibot.blood.Label`, `wikibot.blood.Description`, `wikibot.blood.Alias`, `wikibot.blood.Sitelink`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor (`Label.new()`, `Description.new()`, `Alias.new()`, `Sitelink.new()`). The v0.9 `wikibot.blood.WikiSite` model (`sites.blood`) derives `std.Json` and `std.Eq` and has `WikiSite.new()`. So you can decode API responses yourself with `std.json.decode`.
+The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. `UserInfo` (v0.4) also derives `std.Json` and `std.Eq` and has `wikibot.blood.UserInfo.new()`; `OAuth1Credentials` derives `std.Eq` and is built as a struct literal. The v0.6 wikitext models (`Link`, `Category`, `TemplateParam`, `Template`, `Parameter`, `Section`, `DiffLine`) are pure data structs that all derive `std.Json` and `std.Eq`; the six scanner models in `wikitext.blood` each have a `.new()` constructor (e.g. `wikibot.blood.Section.new()`), while `DiffLine` has no `.new()`. The v0.7 file models (`wikibot.blood.FileInfo`, `wikibot.blood.FileRevision`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor (`wikibot.blood.FileInfo.new()`, `wikibot.blood.FileRevision.new()`). The v0.8 Wikidata models (`wikibot.blood.Label`, `wikibot.blood.Description`, `wikibot.blood.Alias`, `wikibot.blood.Sitelink`) derive `std.Json` and `std.Eq` and each has a `.new()` placeholder constructor (`Label.new()`, `Description.new()`, `Alias.new()`, `Sitelink.new()`). The v0.9 `wikibot.blood.WikiSite` model (`sites.blood`) derives `std.Json` and `std.Eq` and has `WikiSite.new()`. So you can decode API responses yourself with `std.json.decode`. Model helpers are limited to the `.new()` placeholder constructors and the `Page.label(p)` display helper (`"<title> (ns:<ns>)"`) — there are no page-object action methods.
 
 ## Errors
 
@@ -955,7 +959,7 @@ The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome
 | `InvalidTitle { title }` | The title is not valid for this wiki |
 | `ApiError { code, info }` | MediaWiki returned an API error |
 | `HttpError { status, body }` | The HTTP request itself failed |
-| `JsonError { message }` | The response was not valid JSON |
+| `JsonError { message }` | Declared in `WikiError` but never produced by the library; invalid JSON from the API surfaces as `std.json.Bad` from `decode_body` |
 | `NotLoggedIn` | The action needs a logged-in account; also mapped from `notloggedin`, `assertuserfailed`, `assertbotfailed`, and returned by `wikibot.blood.require_login()` for an anonymous caller |
 | `UserBlocked { info }` | The account is blocked from editing (MediaWiki `blocked` or `autoblocked` error code; `info` is the error info text) |
 | `EditConflict` | The page changed between read and edit |
