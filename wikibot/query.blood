@@ -1,0 +1,357 @@
+// Convenience builders over `Wiki.request` for MediaWiki list and query
+// endpoints: search, prefixsearch, allpages, random and batched page info.
+
+/// One hit from a full-text wiki search (`list=search`).
+@derive(std.Json, std.Eq)
+pub struct SearchResult {
+    pub title: str,
+    pub ns: u64,
+    pub pageid: u64,
+    pub size: u64,
+    pub wordcount: u64,
+    pub timestamp: str,
+    pub snippet: str,
+}
+
+/// One suggestion from a prefix search (`list=prefixsearch`).
+@derive(std.Json, std.Eq)
+pub struct SearchSuggestion {
+    pub title: str,
+    pub ns: u64,
+    pub pageid: u64,
+}
+
+@derive(std.Json, std.Eq)
+struct SearchHit {
+    pub title: Option<str> = Option<str>.None,
+    pub ns: Option<u64> = Option<u64>.None,
+    pub pageid: Option<u64> = Option<u64>.None,
+    pub size: Option<u64> = Option<u64>.None,
+    pub wordcount: Option<u64> = Option<u64>.None,
+    pub timestamp: Option<str> = Option<str>.None,
+    pub snippet: Option<str> = Option<str>.None,
+}
+
+@derive(std.Json, std.Eq)
+struct SearchQueryBlock {
+    pub search: Option<Vec<SearchHit>> = Option<Vec<SearchHit>>.None,
+}
+
+@derive(std.Json, std.Eq)
+struct SearchEnvelope {
+    pub query: Option<SearchQueryBlock> = Option<SearchQueryBlock>.None,
+}
+
+/// Searches the wiki for `query`, returning at most `limit` hits.
+/// Follows `sroffset` continuation in chunks of 50, capped at 200 rounds.
+pub fn search(query: str, limit: u64) -> Vec<SearchResult> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<SearchResult>()
+    if limit == 0 { return out }
+    let base: Vec<(str, str)> = [
+        ("list", "search"),
+        ("srsearch", query.clone()),
+        ("srlimit", "50"),
+        ("srprop", "snippet|wordcount|timestamp|size"),
+    ]
+    let params = clone_params(base)
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: SearchEnvelope = decode_body<SearchEnvelope>(resp.body) ?
+        match parsed.query {
+            .Some(q) => match q.search {
+                .Some(hits) => {
+                    let i: u64 = 0
+                    loop (i: u64 = i) {
+                        if i >= hits.len() || out.len() >= limit { break }
+                        match hits.get_cloned(i) {
+                            .Some(h) => {
+                                out.push(SearchResult {
+                                    title: h.title ?? "",
+                                    ns: h.ns ?? 0,
+                                    pageid: h.pageid ?? 0,
+                                    size: h.size ?? 0,
+                                    wordcount: h.wordcount ?? 0,
+                                    timestamp: h.timestamp ?? "",
+                                    snippet: h.snippet ?? "",
+                                })
+                            },
+                            .None => (),
+                        }
+                        continue(i + 1)
+                    }
+                },
+                .None => (),
+            },
+            .None => (),
+        }
+        if out.len() >= limit { break }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}
+
+@derive(std.Json, std.Eq)
+struct PrefixHit {
+    pub title: Option<str> = Option<str>.None,
+    pub ns: Option<u64> = Option<u64>.None,
+    pub pageid: Option<u64> = Option<u64>.None,
+}
+
+@derive(std.Json, std.Eq)
+struct PrefixQueryBlock {
+    pub prefixsearch: Option<Vec<PrefixHit>> = Option<Vec<PrefixHit>>.None,
+}
+
+@derive(std.Json, std.Eq)
+struct PrefixEnvelope {
+    pub query: Option<PrefixQueryBlock> = Option<PrefixQueryBlock>.None,
+}
+
+/// Returns title suggestions starting with `prefix`, up to `limit`.
+/// Requests in chunks of at most 20 and follows continuation.
+pub fn prefixsearch(prefix: str, limit: u64) -> Vec<SearchSuggestion> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<SearchSuggestion>()
+    if limit == 0 { return out }
+    let chunk: u64 = if limit < 20 { limit } else { 20 }
+    let base: Vec<(str, str)> = [
+        ("list", "prefixsearch"),
+        ("pssearch", prefix.clone()),
+        ("pslimit", "${chunk}"),
+    ]
+    let params = clone_params(base)
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: PrefixEnvelope = decode_body<PrefixEnvelope>(resp.body) ?
+        match parsed.query {
+            .Some(q) => match q.prefixsearch {
+                .Some(hits) => {
+                    let i: u64 = 0
+                    loop (i: u64 = i) {
+                        if i >= hits.len() || out.len() >= limit { break }
+                        match hits.get_cloned(i) {
+                            .Some(h) => {
+                                out.push(SearchSuggestion {
+                                    title: h.title ?? "",
+                                    ns: h.ns ?? 0,
+                                    pageid: h.pageid ?? 0,
+                                })
+                            },
+                            .None => (),
+                        }
+                        continue(i + 1)
+                    }
+                },
+                .None => (),
+            },
+            .None => (),
+        }
+        if out.len() >= limit { break }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}
+
+@derive(std.Json, std.Eq)
+struct AllPagesHit {
+    pub pageid: Option<u64> = Option<u64>.None,
+    pub ns: Option<u64> = Option<u64>.None,
+    pub title: Option<str> = Option<str>.None,
+}
+
+@derive(std.Json, std.Eq)
+struct AllPagesQueryBlock {
+    pub allpages: Option<Vec<AllPagesHit>> = Option<Vec<AllPagesHit>>.None,
+}
+
+@derive(std.Json, std.Eq)
+struct AllPagesEnvelope {
+    pub query: Option<AllPagesQueryBlock> = Option<AllPagesQueryBlock>.None,
+}
+
+/// Lists main-namespace pages whose titles start with `prefix`, up to `limit`.
+/// Requests in chunks of 500 and follows `apcontinue`.
+pub fn allpages(prefix: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<Page>()
+    if limit == 0 { return out }
+    let base: Vec<(str, str)> = [
+        ("list", "allpages"),
+        ("apprefix", prefix.clone()),
+        ("aplimit", "500"),
+        ("apnamespace", "0"),
+    ]
+    let params = clone_params(base)
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: AllPagesEnvelope = decode_body<AllPagesEnvelope>(resp.body) ?
+        match parsed.query {
+            .Some(q) => match q.allpages {
+                .Some(hits) => {
+                    let i: u64 = 0
+                    loop (i: u64 = i) {
+                        if i >= hits.len() || out.len() >= limit { break }
+                        match hits.get_cloned(i) {
+                            .Some(h) => {
+                                out.push(Page {
+                                    pageid: h.pageid ?? 0,
+                                    ns: h.ns ?? 0,
+                                    title: h.title ?? "",
+                                })
+                            },
+                            .None => (),
+                        }
+                        continue(i + 1)
+                    }
+                },
+                .None => (),
+            },
+            .None => (),
+        }
+        if out.len() >= limit { break }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}
+
+@derive(std.Json, std.Eq)
+struct RandomHit {
+    pub id: Option<u64> = Option<u64>.None,
+    pub ns: Option<u64> = Option<u64>.None,
+    pub title: Option<str> = Option<str>.None,
+}
+
+@derive(std.Json, std.Eq)
+struct RandomQueryBlock {
+    pub random: Option<Vec<RandomHit>> = Option<Vec<RandomHit>>.None,
+}
+
+@derive(std.Json, std.Eq)
+struct RandomEnvelope {
+    pub query: Option<RandomQueryBlock> = Option<RandomQueryBlock>.None,
+}
+
+/// Fetches one random main-namespace page (`list=random`).
+/// Fails with `WikiError.PageNotFound` when the API returns no page.
+pub fn random_page() -> Page needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("query", [
+        ("list", "random"),
+        ("rnnamespace", "0"),
+        ("rnlimit", "1"),
+    ]) ?
+    let parsed: RandomEnvelope = decode_body<RandomEnvelope>(resp.body) ?
+    let .Some(q) = parsed.query else {
+        fail WikiError.PageNotFound { title: "" }
+    }
+    let .Some(items) = q.random else {
+        fail WikiError.PageNotFound { title: "" }
+    }
+    if items.len() == 0 {
+        fail WikiError.PageNotFound { title: "" }
+    }
+    let .Some(hit) = items.get_cloned(0) else {
+        fail WikiError.PageNotFound { title: "" }
+    }
+    Page {
+        pageid: hit.id ?? 0,
+        ns: hit.ns ?? 0,
+        title: hit.title ?? "",
+    }
+}
+
+@derive(std.Json, std.Eq)
+struct PageInfoManyHit {
+    pub pageid: Option<u64> = Option<u64>.None,
+    pub ns: Option<u64> = Option<u64>.None,
+    pub title: Option<str> = Option<str>.None,
+    pub missing: Option<bool> = Option<bool>.None,
+    pub invalid: Option<bool> = Option<bool>.None,
+    pub redirect: Option<bool> = Option<bool>.None,
+    pub length: Option<u64> = Option<u64>.None,
+    pub lastrevid: Option<u64> = Option<u64>.None,
+    pub contentmodel: Option<str> = Option<str>.None,
+}
+
+@derive(std.Json, std.Eq)
+struct PageInfoManyQueryBlock {
+    pub pages: Option<Vec<PageInfoManyHit>> = Option<Vec<PageInfoManyHit>>.None,
+}
+
+@derive(std.Json, std.Eq)
+struct PageInfoManyEnvelope {
+    pub query: Option<PageInfoManyQueryBlock> = Option<PageInfoManyQueryBlock>.None,
+}
+
+/// Fetches basic info for many titles in batches of 50 (`prop=info`).
+/// Missing and invalid titles are returned with `exists = false`.
+pub fn page_info_many(titles: Vec<str>) -> Vec<PageInfo> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<PageInfo>()
+    let total = titles.len()
+    let start: u64 = 0
+    loop (start: u64 = start) {
+        if start >= total { break }
+        let stop: u64 = if start + 50 < total { start + 50 } else { total }
+        let chunk = Vec.new<str>()
+        let i: u64 = start
+        loop (i: u64 = i) {
+            if i >= stop { break }
+            match titles.get_cloned(i) {
+                .Some(t) => chunk.push(t),
+                .None => (),
+            }
+            continue(i + 1)
+        }
+        let joined = std.text.join(chunk, "|")
+        let resp = Wiki.request("query", [
+            ("prop", "info"),
+            ("titles", joined),
+        ]) ?
+        let parsed: PageInfoManyEnvelope = decode_body<PageInfoManyEnvelope>(resp.body) ?
+        match parsed.query {
+            .Some(q) => match q.pages {
+                .Some(pages) => {
+                    let j: u64 = 0
+                    loop (j: u64 = j) {
+                        if j >= pages.len() { break }
+                        match pages.get_cloned(j) {
+                            .Some(p) => {
+                                let pid = p.pageid ?? 0
+                                let missing = p.missing ?? false
+                                let invalid = p.invalid ?? false
+                                out.push(PageInfo {
+                                    pageid: pid,
+                                    ns: p.ns ?? 0,
+                                    title: p.title ?? "",
+                                    exists: pid > 0 && !missing && !invalid,
+                                    is_redirect: p.redirect ?? false,
+                                    size: p.length ?? 0,
+                                    lastrevid: p.lastrevid ?? 0,
+                                    contentmodel: p.contentmodel ?? "",
+                                })
+                            },
+                            .None => (),
+                        }
+                        continue(j + 1)
+                    }
+                },
+                .None => (),
+            },
+            .None => (),
+        }
+        continue(stop)
+    }
+    out
+}

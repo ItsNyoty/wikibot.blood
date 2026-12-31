@@ -22,6 +22,11 @@ Pywikibot is powerful but has a steep learning curve: you juggle `Site`, `Page`,
 | Check whether a page exists / is a redirect / its size | `page_info("Title")` |
 | List a page's revision history | `page_revisions("Title", 10)` |
 | See an HTML diff between two revisions | `diff_revisions(from_revid, to_revid)` |
+| Search the wiki | `search("blood language", 10)` |
+| List pages starting with a prefix | `allpages("Blood", 10)` |
+| List a category's members | `category_members("Category:Science", 20)` |
+| Watch recent changes | `recent_changes(10)` |
+| Look up many titles at once | `page_info_many(titles)` |
 | Log in as a user | `login(.User { username, password })` |
 | Log in as a bot | `login(.Bot { username: "User@botname", bot_password })` |
 | Inspect a site | `site_info()` |
@@ -53,7 +58,7 @@ Package {
     deps: [
         Dep {
             name: "wikibot.blood"
-            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.2.0", path: "wikibot" }
+            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.3.0", path: "wikibot" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
@@ -232,6 +237,87 @@ let html = diff_revisions(12345, 12346) ?
 std.sys.Stdio.write_out(html.to_str()? as [u8]) ?
 ```
 
+## Queries and listings
+
+v0.3 adds helpers that find and enumerate content. Every list function returns a `Vec` (empty when nothing matches) and all of them take `needs { Wiki } fails { WikiError, std.json.Bad }`, so they work with `Wiki.Live` and any fake layer.
+
+| You want to... | Write | Returns |
+|---|---|---|
+| Full-text search | `search("blood language", 10)` | `Vec<SearchResult>` |
+| Title suggestions for a prefix | `prefixsearch("Blo", 10)` | `Vec<SearchSuggestion>` |
+| List main-namespace pages by prefix | `allpages("Blood", 10)` | `Vec<Page>` |
+| Get one random page | `random_page()` | `Page` |
+| Look up info for many titles | `page_info_many(titles)` | `Vec<PageInfo>` |
+| Page properties | `page_props("Title")` | `Vec<PageProp>` |
+| Interlanguage links | `langlinks("Title")` | `Vec<LangLink>` |
+| External links | `extlinks("Title")` | `Vec<ExtLink>` |
+| Coordinates | `coordinates("Title")` | `Vec<Coordinate>` |
+| Recent changes | `recent_changes(10)` | `Vec<RecentChange>` |
+| Newly created pages | `new_pages(10)` | `Vec<NewPage>` |
+| Log events | `log_events(10)` | `Vec<LogEvent>` |
+| A user's contributions | `user_contribs("Alice", 10)` | `Vec<Contribution>` |
+| Members of a category | `category_members("Category:Science", 10)` | `Vec<Page>` |
+| Pages transcluding a template | `embedded_in("Template:Stub", 10)` | `Vec<Page>` |
+| Pages linking to a page | `backlinks("Title", 10)` | `Vec<Page>` |
+| Pages linking here (`prop=linkshere`) | `links_here("Title", 10)` | `Vec<Page>` |
+| Pages using a file | `image_usage("File:Example.png", 10)` | `Vec<Page>` |
+
+Small examples:
+
+```rust
+// Full-text search — each hit has title, ns, pageid, size, wordcount, timestamp, snippet.
+let hits = search("blood language", 5) ?
+match hits.get_cloned(0) {
+    .Some(hit) => std.sys.Stdio.eprintln("${hit.title}: ${hit.snippet}")?,
+    .None => std.sys.Stdio.eprintln("no results")?,
+}
+
+// List main-namespace pages whose titles start with "Blood".
+let pages = allpages("Blood", 10) ?
+// each Page has pageid, ns, title
+
+// List members of a category.
+let members = category_members("Category:Science", 20) ?
+
+// Watch recent changes — newest first.
+let changes = recent_changes(10) ?
+// changes[0] has rcid, revid, old_revid, ns, title, pageid, user, timestamp, comment, size
+```
+
+### Limits and automatic continuation
+
+List functions that take a `limit`:
+
+- return **at most `limit` items** — you never need to slice the result yourself;
+- **follow MediaWiki's `continue` automatically** across requests, so you do not write pagination loops;
+- request in sensible chunks (`search` uses 50 per request, `prefixsearch` at most 20, most other lists 500);
+- **cap at 200 requests** as a safety net, so a broken continuation can never loop forever;
+- return an empty `Vec` for `limit == 0` **without making a request at all**.
+
+`random_page()` returns a single `Page` and fails with `WikiError.PageNotFound` when the wiki has no page to offer.
+
+### Batching page info
+
+`page_info_many(titles)` asks for basic info about many titles at once. It splits the list into batches of 50 titles, joins each batch with `|`, and returns one `PageInfo` per title — missing or invalid titles come back with `exists: false`, just like `page_info`:
+
+```rust
+let titles: Vec<str> = ["Blood (programming language)", "No such page xyzzy"]
+let infos = page_info_many(titles) ?
+// infos[0].exists == true, infos[1].exists == false
+```
+
+### Combining page lists
+
+Three pure helpers (no `Wiki` needed) combine `Vec<Page>` results, for example a category and a search result:
+
+- `intersect_pages(a, b)` — pages from `a` whose title also appears in `b`, in `a` order, deduped.
+- `union_pages(a, b)` — concatenation of `a` and `b`, deduped by title, first-seen order kept.
+- `filter_pages(pages, keep)` — pages where `keep(page)` is true, order preserved.
+
+### Paging helpers
+
+If you build your own list query, `paging.blood` exposes the same continuation logic the list functions use: `continue_params(body)` returns the `continue` pairs from a response body (`Option<Vec<(str, str)>>`), `next_params(base, body)` returns `base` plus those pairs or `None` when done, and `clone_params(params)` makes a fresh copy of a parameter list. String and numeric continuation values (such as `sroffset` / `psoffset`) are both normalized to strings.
+
 ## API shapes: title-string helpers
 
 The canonical API is a set of plain functions that take a **title string**: `page_content("Title")`, `page_info("Title")`, `page_revisions("Title", 10)`, `edit_page("Title", ...)`, and so on. There is no first-class `Page` object with methods; the `Page` struct is just a data model you can pass around or decode. This keeps every call explicit and easy to test with `Wiki.Fake`.
@@ -290,7 +376,9 @@ layer Wiki.MyFake: Wiki {
 }
 ```
 
-Then `provide { Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks.
+Then `provide { Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example covering API errors, `badtoken` retry, edit conflicts, and option checks. The v0.3 list tests use their own fakes — `Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake` and `Wiki.GraphFake` in `wikibot/query_tests.blood`, `props_tests.blood`, `feed_tests.blood` and `graph_tests.blood`.
+
+At v0.3 the suite picks 81 tests under `blood test --engine vm`: 79 pass, and the 2 failures are the pre-existing VM deep-JSON `page_content` limitation (use the native engine or a fake for those).
 
 ## Models
 
@@ -305,8 +393,18 @@ Then `provide { Wiki.MyFake }`. See `wikibot/v02_tests.blood` for a full example
 | `User` | `name`, `id`, `groups` |
 | `SiteInfo` | `sitename`, `server`, `wikiid`, `generator` |
 | `EditToken` | `token` (the edit/csrf token) |
+| `SearchResult` | `title`, `ns`, `pageid`, `size`, `wordcount`, `timestamp`, `snippet` |
+| `SearchSuggestion` | `title`, `ns`, `pageid` |
+| `PageProp` | `name`, `value` |
+| `LangLink` | `lang`, `title` |
+| `ExtLink` | `url` |
+| `Coordinate` | `lat`, `lon`, `primary`, `globe`, `name` |
+| `RecentChange` | `rcid`, `revid`, `old_revid`, `ns`, `title`, `pageid`, `user`, `timestamp`, `comment`, `size` |
+| `NewPage` | `pageid`, `ns`, `title`, `revid`, `user`, `timestamp`, `comment`, `size` |
+| `LogEvent` | `logid`, `ns`, `title`, `pageid`, `logtype`, `logaction`, `user`, `timestamp`, `comment` |
+| `Contribution` | `revid`, `parentid`, `user`, `timestamp`, `comment`, `ns`, `title`, `pageid`, `size` |
 
-`PageInfo` and `EditOutcome` derive `std.Json`, and every model has a `.new()` constructor for building an empty value. So you can decode API responses yourself with `std.json.decode`.
+The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome` derive `std.Json`, and every original model has a `.new()` constructor for building an empty value. So you can decode API responses yourself with `std.json.decode`.
 
 ## Errors
 

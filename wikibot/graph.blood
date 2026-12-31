@@ -1,0 +1,311 @@
+// Graph queries: list pages by category, template, links, and file usage,
+// plus pure helpers for combining and filtering page lists.
+
+// ----- JSON decode targets -----
+
+/// One page entry returned by a list module.
+@derive(std.Json, std.Eq)
+pub struct GraphPageItem {
+    pub pageid: Option<u64>,
+    pub ns: Option<u64>,
+    pub title: Option<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct GraphCategoryEnvelope {
+    pub query: GraphCategoryQuery,
+}
+
+@derive(std.Json, std.Eq)
+pub struct GraphCategoryQuery {
+    pub categorymembers: Option<Vec<GraphPageItem>>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct GraphEmbeddedEnvelope {
+    pub query: GraphEmbeddedQuery,
+}
+
+@derive(std.Json, std.Eq)
+pub struct GraphEmbeddedQuery {
+    pub embeddedin: Option<Vec<GraphPageItem>>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct GraphBacklinksEnvelope {
+    pub query: GraphBacklinksQuery,
+}
+
+@derive(std.Json, std.Eq)
+pub struct GraphBacklinksQuery {
+    pub backlinks: Option<Vec<GraphPageItem>>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct GraphImageUsageEnvelope {
+    pub query: GraphImageUsageQuery,
+}
+
+@derive(std.Json, std.Eq)
+pub struct GraphImageUsageQuery {
+    pub imageusage: Option<Vec<GraphPageItem>>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct GraphLinksEnvelope {
+    pub query: GraphLinksQuery,
+}
+
+@derive(std.Json, std.Eq)
+pub struct GraphLinksQuery {
+    pub pages: Option<Vec<GraphLinksPage>>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct GraphLinksPage {
+    pub linkshere: Option<Vec<GraphPageItem>>,
+}
+
+// ----- Helpers -----
+
+/// Converts a raw list item into a `Page`, defaulting missing fields.
+fn graph_page_of(item: GraphPageItem) -> Page {
+    Page {
+        pageid: item.pageid ?? 0,
+        ns: item.ns ?? 0,
+        title: (item.title ?? "").clone(),
+    }
+}
+
+/// Appends items to `out` while `out.len() < limit`.
+fn graph_append_items(mut out: Vec<Page>, items: Vec<GraphPageItem>, limit: u64) {
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= items.len() { break }
+        if out.len() >= limit { break }
+        match items.get_cloned(i) {
+            .Some(item) => out.push(graph_page_of(item)),
+            .None => (),
+        }
+        continue(i + 1)
+    }
+}
+
+// ----- List queries -----
+
+/// Lists members of a category (for example `"Category:Science"`).
+pub fn category_members(category: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<Page>()
+    if limit == 0 { return out }
+    let base: Vec<(str, str)> = [
+        ("list", "categorymembers"),
+        ("cmtitle", category.clone()),
+        ("cmlimit", "500"),
+        ("cmprop", "ids|title|ns"),
+    ]
+    let params = clone_params(base)
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: GraphCategoryEnvelope = decode_body<GraphCategoryEnvelope>(resp.body) ?
+        match parsed.query.categorymembers {
+            .Some(items) => graph_append_items(mut out, items, limit),
+            .None => (),
+        }
+        if out.len() >= limit { break }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}
+
+/// Lists pages that transclude a template (for example `"Template:Stub"`).
+pub fn embedded_in(template: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<Page>()
+    if limit == 0 { return out }
+    let base: Vec<(str, str)> = [
+        ("list", "embeddedin"),
+        ("eititle", template.clone()),
+        ("eilimit", "500"),
+    ]
+    let params = clone_params(base)
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: GraphEmbeddedEnvelope = decode_body<GraphEmbeddedEnvelope>(resp.body) ?
+        match parsed.query.embeddedin {
+            .Some(items) => graph_append_items(mut out, items, limit),
+            .None => (),
+        }
+        if out.len() >= limit { break }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}
+
+/// Lists pages linking to `page`.
+pub fn backlinks(page: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<Page>()
+    if limit == 0 { return out }
+    let base: Vec<(str, str)> = [
+        ("list", "backlinks"),
+        ("bltitle", page.clone()),
+        ("bllimit", "500"),
+    ]
+    let params = clone_params(base)
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: GraphBacklinksEnvelope = decode_body<GraphBacklinksEnvelope>(resp.body) ?
+        match parsed.query.backlinks {
+            .Some(items) => graph_append_items(mut out, items, limit),
+            .None => (),
+        }
+        if out.len() >= limit { break }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}
+
+/// Lists pages that link to `page` (`prop=linkshere`).
+pub fn links_here(page: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<Page>()
+    if limit == 0 { return out }
+    let base: Vec<(str, str)> = [
+        ("prop", "linkshere"),
+        ("titles", page.clone()),
+        ("lhlimit", "500"),
+    ]
+    let params = clone_params(base)
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: GraphLinksEnvelope = decode_body<GraphLinksEnvelope>(resp.body) ?
+        match parsed.query.pages {
+            .Some(pages) => {
+                match pages.get_cloned(0) {
+                    .Some(p) => match p.linkshere {
+                        .Some(items) => graph_append_items(mut out, items, limit),
+                        .None => (),
+                    },
+                    .None => (),
+                }
+            },
+            .None => (),
+        }
+        if out.len() >= limit { break }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}
+
+/// Lists pages that use `file` (for example `"File:Example.png"`).
+pub fn image_usage(file: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<Page>()
+    if limit == 0 { return out }
+    let base: Vec<(str, str)> = [
+        ("list", "imageusage"),
+        ("iutitle", file.clone()),
+        ("iulimit", "500"),
+    ]
+    let params = clone_params(base)
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: GraphImageUsageEnvelope = decode_body<GraphImageUsageEnvelope>(resp.body) ?
+        match parsed.query.imageusage {
+            .Some(items) => graph_append_items(mut out, items, limit),
+            .None => (),
+        }
+        if out.len() >= limit { break }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}
+
+// ----- Pure combination helpers -----
+
+/// Returns pages in `a` whose title also appears in `b`, preserving `a` order and deduping.
+pub fn intersect_pages(a: Vec<Page>, b: Vec<Page>) -> Vec<Page> {
+    let in_b: Set<str> = Set.new<str>()
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= b.len() { break }
+        let p = b[i]
+        let _ = in_b.insert(p.title.clone())
+        continue(i + 1)
+    }
+    let seen: Set<str> = Set.new<str>()
+    let out = Vec.new<Page>()
+    let j: u64 = 0
+    loop (j: u64 = j) {
+        if j >= a.len() { break }
+        let p = a[j]
+        if in_b.contains(p.title.clone()) {
+            if seen.insert(p.title.clone()) {
+                out.push(Page { pageid: p.pageid, ns: p.ns, title: p.title.clone() })
+            }
+        }
+        continue(j + 1)
+    }
+    out
+}
+
+/// Concatenates `a` and `b`, deduping by title and preserving first-seen order.
+pub fn union_pages(a: Vec<Page>, b: Vec<Page>) -> Vec<Page> {
+    let seen: Set<str> = Set.new<str>()
+    let out = Vec.new<Page>()
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= a.len() { break }
+        let p = a[i]
+        if seen.insert(p.title.clone()) {
+            out.push(Page { pageid: p.pageid, ns: p.ns, title: p.title.clone() })
+        }
+        continue(i + 1)
+    }
+    let j: u64 = 0
+    loop (j: u64 = j) {
+        if j >= b.len() { break }
+        let p = b[j]
+        if seen.insert(p.title.clone()) {
+            out.push(Page { pageid: p.pageid, ns: p.ns, title: p.title.clone() })
+        }
+        continue(j + 1)
+    }
+    out
+}
+
+/// Returns the elements of `pages` for which `keep(p)` is true, preserving order.
+pub fn filter_pages(pages: Vec<Page>, keep: fn(Page) -> bool) -> Vec<Page> {
+    let out = Vec.new<Page>()
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= pages.len() { break }
+        let p = pages[i]
+        if keep(Page { pageid: p.pageid, ns: p.ns, title: p.title.clone() }) {
+            out.push(Page { pageid: p.pageid, ns: p.ns, title: p.title.clone() })
+        }
+        continue(i + 1)
+    }
+    out
+}

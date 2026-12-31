@@ -2,7 +2,7 @@
 /// Grants live here (approved only at the root); the `wikibot/` member is the library.
 Package {
     name: "wikibot.blood"
-    version: "0.2.0"
+    version: "0.3.0"
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }

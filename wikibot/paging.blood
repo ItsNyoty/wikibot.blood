@@ -1,0 +1,76 @@
+// Continuation support for MediaWiki list queries.
+// MediaWiki returns a `continue` object like {"continue":"||","sroffset":10};
+// pass all of its pairs back on the next request to get the next page.
+// Values may be strings or numbers (offsets), so they are decoded as JSON values
+// and normalized to strings.
+
+/// Envelope for extracting the MediaWiki `continue` block from a response body.
+@derive(std.Json)
+pub struct ContinueEnvelope {
+    @std.Json(rename: "continue")
+    pub cont: Option<Map<str, std.json.Value>>,
+}
+
+/// Returns a copy of `params` as a fresh owned list.
+pub fn clone_params(params: Vec<(str, str)>) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= params.len() { break }
+        let (k, v) = params[i]
+        out.push((k.clone(), v.clone()))
+        continue(i + 1)
+    }
+    out
+}
+
+/// Returns the continuation pairs from a response body, or `None` when the list is complete.
+pub fn continue_params(body: str) -> Option<Vec<(str, str)>> {
+    let envelope: ContinueEnvelope = try {
+        std.json.decode<ContinueEnvelope>(body) ?
+    } catch { std.json.Bad { .. } => return .None }
+    match envelope.cont {
+        .None => .None,
+        .Some(m) => {
+            let out = Vec.new<(str, str)>()
+            let keys = m.keys_view().to_vec()
+            let i: u64 = 0
+            loop (i: u64 = i) {
+                if i >= keys.len() { break }
+                let k = keys.get_cloned(i) ?? ""
+                match m.get_cloned(k.clone()) {
+                    .Some(v) => {
+                        match v.as_str() {
+                            .Some(s) => out.push((k.clone(), s)),
+                            .None => match v.as_u64() {
+                                .Some(n) => out.push((k.clone(), "${n}")),
+                                .None => (),
+                            },
+                        }
+                    },
+                    .None => (),
+                }
+                continue(i + 1)
+            }
+            .Some(out)
+        },
+    }
+}
+
+/// Returns `base` plus the continuation pairs from `body`, or `None` when the list is done.
+pub fn next_params(base: Vec<(str, str)>, body: str) -> Option<Vec<(str, str)>> {
+    match continue_params(body) {
+        .None => .None,
+        .Some(more) => {
+            let params = clone_params(base)
+            let i: u64 = 0
+            loop (i: u64 = i) {
+                if i >= more.len() { break }
+                let (k, v) = more[i]
+                params.push((k.clone(), v.clone()))
+                continue(i + 1)
+            }
+            .Some(params)
+        },
+    }
+}

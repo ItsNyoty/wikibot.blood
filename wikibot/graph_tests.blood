@@ -1,0 +1,172 @@
+// Tests for graph.blood: category members, embedded-in, backlinks, links-here,
+// image usage, continuation/limit handling, and pure page-set helpers.
+
+/// Top-level predicate used to test `filter_pages`.
+fn graph_is_main(p: Page) -> bool {
+    p.ns == 0
+}
+
+/// Builds a main-namespace page for pure-helper tests.
+fn graph_mk_page(id: u64, title: str) -> Page {
+    Page { pageid: id, ns: 0, title: title.clone() }
+}
+
+/// A fake `Wiki` layer answering canned graph query responses.
+layer Wiki.GraphFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" {
+            if has_param(params, "list", "categorymembers") {
+                let title = param_value(params, "cmtitle") ?? ""
+                if title == "Category:Continued" {
+                    if param_value(params, "cmcontinue") == .Some("page2") {
+                        return ApiResponse {
+                            ok: true,
+                            body: r#"{"query":{"categorymembers":[{"pageid":3,"ns":0,"title":"C"},{"pageid":4,"ns":0,"title":"D"}]}}"#,
+                        }
+                    }
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"continue":{"cmcontinue":"page2"},"query":{"categorymembers":[{"pageid":1,"ns":0,"title":"A"},{"pageid":2,"ns":14,"title":"B"}]}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"categorymembers":[{"pageid":10,"ns":0,"title":"Science"},{"pageid":11,"ns":14,"title":"Category:Physics"}]}}"#,
+                }
+            }
+            if has_param(params, "list", "embeddedin") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"embeddedin":[{"pageid":20,"ns":0,"title":"Stub article"},{"pageid":21,"ns":10,"title":"Template:Stub/doc"}]}}"#,
+                }
+            }
+            if has_param(params, "list", "backlinks") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"backlinks":[{"pageid":30,"ns":0,"title":"Linking page"},{"pageid":31,"ns":0,"title":"Another linker"}]}}"#,
+                }
+            }
+            if has_param(params, "prop", "linkshere") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"pages":[{"pageid":40,"title":"Target","linkshere":[{"pageid":41,"ns":0,"title":"Here A"},{"pageid":42,"ns":1,"title":"Here B"}]}]}}"#,
+                }
+            }
+            if has_param(params, "list", "imageusage") {
+                if !has_param(params, "iutitle", "File:Example.png") {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"error":{"code":"missing-iutitle","info":"iutitle was not passed"}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"imageusage":[{"pageid":50,"ns":0,"title":"Uses image"},{"pageid":51,"ns":0,"title":"Also uses image"}]}}"#,
+                }
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "no post fixture for $action" }
+    }
+}
+
+test "graph: category_members maps pages" {
+    provide { Wiki.GraphFake } {
+        let pages = category_members("Category:Science", 10) ?
+        assert pages.len() == 2
+        assert pages[0] == Page { pageid: 10, ns: 0, title: "Science" }
+        assert pages[1] == Page { pageid: 11, ns: 14, title: "Category:Physics" }
+    }
+}
+
+test "graph: category_members follows continuation and respects limit" {
+    provide { Wiki.GraphFake } {
+        let pages = category_members("Category:Continued", 3) ?
+        assert pages.len() == 3
+        assert pages[0].title == "A"
+        assert pages[1].title == "B"
+        assert pages[2].title == "C"
+    }
+}
+
+test "graph: category_members with limit zero makes no request" {
+    provide { Wiki.GraphFake } {
+        let pages = category_members("Category:Continued", 0) ?
+        assert pages.len() == 0
+    }
+}
+
+test "graph: embedded_in maps pages" {
+    provide { Wiki.GraphFake } {
+        let pages = embedded_in("Template:Stub", 10) ?
+        assert pages.len() == 2
+        assert pages[0].pageid == 20
+        assert pages[0].title == "Stub article"
+        assert pages[1].ns == 10
+    }
+}
+
+test "graph: backlinks maps pages" {
+    provide { Wiki.GraphFake } {
+        let pages = backlinks("Target", 10) ?
+        assert pages.len() == 2
+        assert pages[0].title == "Linking page"
+        assert pages[1].pageid == 31
+    }
+}
+
+test "graph: links_here reads query.pages[0].linkshere" {
+    provide { Wiki.GraphFake } {
+        let pages = links_here("Target", 10) ?
+        assert pages.len() == 2
+        assert pages[0] == Page { pageid: 41, ns: 0, title: "Here A" }
+        assert pages[1] == Page { pageid: 42, ns: 1, title: "Here B" }
+    }
+}
+
+test "graph: image_usage passes iutitle and maps pages" {
+    provide { Wiki.GraphFake } {
+        let pages = image_usage("File:Example.png", 10) ?
+        assert pages.len() == 2
+        assert pages[0].title == "Uses image"
+        assert pages[1].pageid == 51
+    }
+}
+
+test "graph: intersect_pages preserves a order and dedupes" {
+    let a: Vec<Page> = [graph_mk_page(1, "B"), graph_mk_page(2, "A"), graph_mk_page(3, "B"), graph_mk_page(4, "C")]
+    let b: Vec<Page> = [graph_mk_page(9, "A"), graph_mk_page(8, "B"), graph_mk_page(7, "A")]
+    let got = intersect_pages(a, b)
+    assert got.len() == 2
+    assert got[0].title == "B"
+    assert got[0].pageid == 1
+    assert got[1].title == "A"
+    assert got[1].pageid == 2
+}
+
+test "graph: union_pages concatenates and dedupes in first-seen order" {
+    let a: Vec<Page> = [graph_mk_page(1, "A"), graph_mk_page(2, "B")]
+    let b: Vec<Page> = [graph_mk_page(3, "B"), graph_mk_page(4, "C"), graph_mk_page(5, "A"), graph_mk_page(6, "D")]
+    let got = union_pages(a, b)
+    assert got.len() == 4
+    assert got[0].title == "A"
+    assert got[0].pageid == 1
+    assert got[1].title == "B"
+    assert got[2].title == "C"
+    assert got[3].title == "D"
+}
+
+test "graph: filter_pages keeps matching pages in order" {
+    let pages: Vec<Page> = [
+        Page { pageid: 1, ns: 0, title: "Main" },
+        Page { pageid: 2, ns: 1, title: "Talk:Main" },
+        Page { pageid: 3, ns: 0, title: "Other" },
+    ]
+    let got = filter_pages(pages, graph_is_main)
+    assert got.len() == 2
+    assert got[0].title == "Main"
+    assert got[1].title == "Other"
+}

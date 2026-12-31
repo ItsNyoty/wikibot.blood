@@ -1,0 +1,288 @@
+// Prop-based queries on a single page title: page props, langlinks,
+// external links and coordinates. Each follows MediaWiki continuation when the
+// prop may be split across responses.
+
+/// One page property (a name/value pair from `prop=pageprops`).
+@derive(std.Json, std.Eq)
+pub struct PageProp {
+    pub name: str,
+    pub value: str,
+}
+
+/// One interlanguage link from `prop=langlinks`.
+@derive(std.Json, std.Eq)
+pub struct LangLink {
+    pub lang: str,
+    pub title: str,
+}
+
+/// One external link from `prop=extlinks`.
+@derive(std.Json, std.Eq)
+pub struct ExtLink {
+    pub url: str,
+}
+
+/// One coordinate from `prop=coordinates`.
+@derive(std.Json, std.Eq)
+pub struct Coordinate {
+    pub lat: f64,
+    pub lon: f64,
+    pub primary: bool = false,
+    pub globe: str = "earth",
+    pub name: str = "",
+}
+
+// ----- Decode envelopes -----
+
+@derive(std.Json)
+pub struct PropsPagePropPage {
+    pub pageprops: Option<Map<str, str>>,
+}
+
+@derive(std.Json)
+pub struct PropsPagePropQuery {
+    pub pages: Option<Vec<PropsPagePropPage>>,
+}
+
+@derive(std.Json)
+pub struct PropsPagePropEnvelope {
+    pub query: Option<PropsPagePropQuery>,
+}
+
+@derive(std.Json)
+pub struct PropsLangLinkRaw {
+    pub lang: Option<str>,
+    pub title: Option<str>,
+}
+
+@derive(std.Json)
+pub struct PropsLangPage {
+    pub langlinks: Option<Vec<PropsLangLinkRaw>>,
+}
+
+@derive(std.Json)
+pub struct PropsLangQuery {
+    pub pages: Option<Vec<PropsLangPage>>,
+}
+
+@derive(std.Json)
+pub struct PropsLangEnvelope {
+    pub query: Option<PropsLangQuery>,
+}
+
+@derive(std.Json)
+pub struct PropsExtLinkRaw {
+    pub url: Option<str>,
+    @std.Json(rename: "*")
+    pub star: Option<str>,
+}
+
+@derive(std.Json)
+pub struct PropsExtPage {
+    pub extlinks: Option<Vec<PropsExtLinkRaw>>,
+}
+
+@derive(std.Json)
+pub struct PropsExtQuery {
+    pub pages: Option<Vec<PropsExtPage>>,
+}
+
+@derive(std.Json)
+pub struct PropsExtEnvelope {
+    pub query: Option<PropsExtQuery>,
+}
+
+@derive(std.Json)
+pub struct PropsCoordPage {
+    pub coordinates: Option<Vec<Coordinate>>,
+}
+
+@derive(std.Json)
+pub struct PropsCoordQuery {
+    pub pages: Option<Vec<PropsCoordPage>>,
+}
+
+@derive(std.Json)
+pub struct PropsCoordEnvelope {
+    pub query: Option<PropsCoordQuery>,
+}
+
+// ----- Queries -----
+
+/// Fetches page properties (`prop=pageprops`) as name/value pairs.
+/// Returns an empty Vec when the page is missing or has no page props.
+pub fn page_props(title: str) -> Vec<PageProp> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("query", [
+        ("prop", "pageprops"),
+        ("titles", title.clone()),
+    ]) ?
+    let parsed: PropsPagePropEnvelope = decode_body<PropsPagePropEnvelope>(resp.body) ?
+    let out = Vec.new<PageProp>()
+    match parsed.query {
+        .Some(q) => match q.pages {
+            .Some(pages) => match pages.get_cloned(0) {
+                .Some(page) => match page.pageprops {
+                    .Some(m) => {
+                        let keys = m.keys_view().to_vec()
+                        let i: u64 = 0
+                        loop (i: u64 = i) {
+                            if i >= keys.len() { break }
+                            let k = keys.get_cloned(i) ?? ""
+                            match m.get_cloned(k.clone()) {
+                                .Some(v) => out.push(PageProp { name: k.clone(), value: v }),
+                                .None => out.push(PageProp { name: k.clone(), value: "" }),
+                            }
+                            continue(i + 1)
+                        }
+                    },
+                    .None => (),
+                },
+                .None => (),
+            },
+            .None => (),
+        },
+        .None => (),
+    }
+    out
+}
+
+/// Lists interlanguage links (`prop=langlinks`), following `llcontinue`.
+pub fn langlinks(title: str) -> Vec<LangLink> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let base: Vec<(str, str)> = [
+        ("prop", "langlinks"),
+        ("titles", title.clone()),
+        ("lllimit", "500"),
+    ]
+    let params = clone_params(base)
+    let out = Vec.new<LangLink>()
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: PropsLangEnvelope = decode_body<PropsLangEnvelope>(resp.body) ?
+        match parsed.query {
+            .Some(q) => match q.pages {
+                .Some(pages) => match pages.get_cloned(0) {
+                    .Some(page) => match page.langlinks {
+                        .Some(list) => {
+                            let i: u64 = 0
+                            loop (i: u64 = i) {
+                                if i >= list.len() { break }
+                                match list.get_cloned(i) {
+                                    .Some(l) => out.push(LangLink {
+                                        lang: l.lang ?? "",
+                                        title: l.title ?? "",
+                                    }),
+                                    .None => (),
+                                }
+                                continue(i + 1)
+                            }
+                        },
+                        .None => (),
+                    },
+                    .None => (),
+                },
+                .None => (),
+            },
+            .None => (),
+        }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}
+
+/// Lists external links (`prop=extlinks`), following `elcontinue`.
+/// Supports both formatversion=2 (`url`) and legacy (`*`) response keys.
+pub fn extlinks(title: str) -> Vec<ExtLink> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let base: Vec<(str, str)> = [
+        ("prop", "extlinks"),
+        ("titles", title.clone()),
+        ("ellimit", "500"),
+    ]
+    let params = clone_params(base)
+    let out = Vec.new<ExtLink>()
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: PropsExtEnvelope = decode_body<PropsExtEnvelope>(resp.body) ?
+        match parsed.query {
+            .Some(q) => match q.pages {
+                .Some(pages) => match pages.get_cloned(0) {
+                    .Some(page) => match page.extlinks {
+                        .Some(list) => {
+                            let i: u64 = 0
+                            loop (i: u64 = i) {
+                                if i >= list.len() { break }
+                                match list.get_cloned(i) {
+                                    .Some(l) => out.push(ExtLink {
+                                        url: l.url ?? (l.star ?? ""),
+                                    }),
+                                    .None => (),
+                                }
+                                continue(i + 1)
+                            }
+                        },
+                        .None => (),
+                    },
+                    .None => (),
+                },
+                .None => (),
+            },
+            .None => (),
+        }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}
+
+/// Lists a page's coordinates (`prop=coordinates`), following `cocontinue`.
+pub fn coordinates(title: str) -> Vec<Coordinate> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let base: Vec<(str, str)> = [
+        ("prop", "coordinates"),
+        ("titles", title.clone()),
+        ("colimit", "500"),
+    ]
+    let params = clone_params(base)
+    let out = Vec.new<Coordinate>()
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: PropsCoordEnvelope = decode_body<PropsCoordEnvelope>(resp.body) ?
+        match parsed.query {
+            .Some(q) => match q.pages {
+                .Some(pages) => match pages.get_cloned(0) {
+                    .Some(page) => match page.coordinates {
+                        .Some(list) => {
+                            let i: u64 = 0
+                            loop (i: u64 = i) {
+                                if i >= list.len() { break }
+                                match list.get_cloned(i) {
+                                    .Some(c) => out.push(c.clone()),
+                                    .None => (),
+                                }
+                                continue(i + 1)
+                            }
+                        },
+                        .None => (),
+                    },
+                    .None => (),
+                },
+                .None => (),
+            },
+            .None => (),
+        }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}

@@ -9,7 +9,7 @@ Repo: https://github.com/ItsNyoty/wikibot.blood · Wiki: https://github.com/ItsN
 - Small, composable helpers over the `Wiki` service (GET + form POST).
 - Track Blood pre-alpha (0.0.28) — no back-compat guarantees before 1.0.
 
-**Current version:** 0.2.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
+**Current version:** 0.3.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
 
 ---
 
@@ -26,7 +26,7 @@ Repo: https://github.com/ItsNyoty/wikibot.blood · Wiki: https://github.com/ItsN
 
 ---
 
-## v0.2.0 — Solid core (shipped, current)
+## v0.2.0 — Solid core (shipped)
 
 Goal: make read/edit reliable and useful on real wikis.
 
@@ -39,25 +39,28 @@ Goal: make read/edit reliable and useful on real wikis.
 - ✅ **`nochange` / `missing` / `invalid` parsing** — `EditResult` carries `nochange` and `title`; `nochange: true` maps to `EditOutcome.result == "NoChange"` with `newrevid == 0`, and `EditOutcome.title` uses the server title when present. `page_content` / `page_revisions` return `PageNotFound` for `missing: true` and `InvalidTitle` for `invalid: true`; `page_info` returns `exists: false` for either (true only when `pageid > 0`).
 - ✅ **URL encoding** — `api_url` percent-encodes query keys and values via `std.url.encode_component`, so titles with `&`, `#`, `+`, spaces or non-ASCII text work.
 - ✅ **API shape decided** — title-string helper functions (`page_content("Title")`, `edit_page("Title", ...)`, `page_info("Title")`, …) are the canonical API. The `Page` struct is a plain data model with no first-class page-object methods. Documented in README.
-- ✅ README updated (edit options, page info, revisions, diffs, error mapping); tests 43 picked / 41 pass under `blood test --engine vm` (2 pre-existing VM deep-JSON `page_content` failures)
+- ✅ README updated (edit options, page info, revisions, diffs, error mapping); tests now 81 picked / 79 pass under `blood test --engine vm` (2 pre-existing VM deep-JSON `page_content` failures)
 
 **Acceptance:** editing with options works; conflict surfaces as `WikiError.EditConflict`; history listing works against `Wiki.Fake`. ✅
 
 ---
 
-## v0.3 — Queries & listings (planned)
+## v0.3.0 — Queries & listings (shipped, current)
 
 Goal: let users find and enumerate content.
 
-- ⬜ `search(query)`, `prefixsearch(prefix)`
-- ⬜ `allpages(prefix)`, `random_page()`
-- ⬜ `recent_changes()`, `new_pages()`, `log_events()`, `user_contribs(user)`
-- ⬜ `category_members(category)`, `embedded_in(template)`, `links_here(page)`, `image_usage(file)`, `backlinks(page)`
-- ⬜ **Batching + continuation** (`continue` support; up to 50 titles/request)
-- ⬜ Generator combinations (intersect / union / filter)
-- ⬜ `page_props`, `langlinks`, `extlinks`, `coordinates`
+- ✅ **Search & titles** — `search(query, limit) -> Vec<SearchResult>` (`list=search`, chunks of 50) and `prefixsearch(prefix, limit) -> Vec<SearchSuggestion>` (chunks of at most 20).
+- ✅ **Page listings** — `allpages(prefix, limit) -> Vec<Page>` (main namespace, `apnamespace=0`) and `random_page() -> Page` (fails with `PageNotFound` when the wiki returns no page).
+- ✅ **Feeds** — `recent_changes(limit) -> Vec<RecentChange>`, `new_pages(limit) -> Vec<NewPage>` (`list=recentchanges&rctype=new`), `log_events(limit) -> Vec<LogEvent>`, `user_contribs(user, limit) -> Vec<Contribution>`; all newest first.
+- ✅ **Graphs** — `category_members(category, limit)`, `embedded_in(template, limit)`, `backlinks(page, limit)`, `links_here(page, limit)` (`prop=linkshere`), `image_usage(file, limit)`, all returning `Vec<Page>`.
+- ✅ **Batching + continuation** — every list function that takes `limit` returns at most `limit` items, follows MediaWiki `continue` across requests automatically (string and numeric offsets via `std.json.Value`), uses 500-item chunks except search (50) and prefixsearch (20), caps at 200 rounds, and returns an empty `Vec` without a request for `limit == 0`. `page_info_many(titles)` batches 50 titles per request joined with `|` and reports missing/invalid titles as `exists: false`.
+- ✅ **Paging helpers** — `continue_params(body)`, `next_params(base, body)`, `clone_params(params)` in `paging.blood`.
+- ✅ **Generator combinations** — pure helpers `intersect_pages(a, b)`, `union_pages(a, b)`, `filter_pages(pages, keep)` (dedupe by title, preserve order).
+- ✅ **Page props** — `page_props(title)`, `langlinks(title)`, `extlinks(title)`, `coordinates(title)` with their own continuation loops.
+- ✅ **Models** — `SearchResult`, `SearchSuggestion`, `PageProp`, `LangLink`, `ExtLink`, `Coordinate`, `RecentChange`, `NewPage`, `LogEvent`, `Contribution` (all derive `std.Json` and `std.Eq`).
+- ✅ README, ROADMAP and skill updated; tests 81 picked / 79 pass under `blood test --engine vm` (2 pre-existing VM deep-JSON `page_content` failures). Test files: `query_tests.blood` (`Wiki.QueryFake`), `props_tests.blood` (`Wiki.PropsFake`), `feed_tests.blood` (`Wiki.FeedFake`), `graph_tests.blood` (`Wiki.GraphFake`).
 
-**Acceptance:** all list helpers paginate via `continue`; tests cover multi-response continuation.
+**Acceptance:** all list helpers paginate via `continue`; tests cover multi-response continuation. ✅
 
 ---
 

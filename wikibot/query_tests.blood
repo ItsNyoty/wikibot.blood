@@ -1,0 +1,233 @@
+// Tests for query.blood: search, prefixsearch, allpages, random_page and
+// page_info_many, using an in-memory fake that dispatches on query params.
+
+/// A fake `Wiki` layer covering list and prop=info responses.
+layer Wiki.QueryFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" {
+            if has_param(params, "list", "search") {
+                let srlimit = param_value(params, "srlimit") ?? ""
+                if srlimit != "50" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"error":{"code":"bad-limit","info":"expected srlimit 50"}}"#,
+                    }
+                }
+                let offset = match param_value(params, "sroffset") {
+                    .Some(v) => v,
+                    .None => "",
+                }
+                if offset == "" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"continue":{"sroffset":2},"query":{"search":[{"ns":0,"title":"Alpha","pageid":101,"size":100,"wordcount":10,"timestamp":"2024-01-01T00:00:00Z","snippet":"alpha <span class=\"searchmatch\">hit</span>"},{"ns":0,"title":"Beta","pageid":102,"size":200,"wordcount":20,"timestamp":"2024-01-02T00:00:00Z","snippet":"beta"}]}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"search":[{"ns":0,"title":"Gamma","pageid":103,"size":300,"wordcount":30,"timestamp":"2024-01-03T00:00:00Z","snippet":"gamma"}]}}"#,
+                }
+            }
+            if has_param(params, "list", "prefixsearch") {
+                let pslimit = param_value(params, "pslimit") ?? ""
+                if pslimit != "20" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"error":{"code":"bad-limit","info":"expected pslimit 20"}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"prefixsearch":[{"ns":0,"title":"Alpha","pageid":101},{"ns":0,"title":"Alphabet","pageid":104}]}}"#,
+                }
+            }
+            if has_param(params, "list", "allpages") {
+                if !has_param(params, "apnamespace", "0") || !has_param(params, "aplimit", "500") {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"error":{"code":"bad-params","info":"expected apnamespace 0 and aplimit 500"}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"allpages":[{"pageid":1,"ns":0,"title":"Apple"},{"pageid":2,"ns":0,"title":"Apricot"}]}}"#,
+                }
+            }
+            if has_param(params, "list", "random") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"random":[{"id":123,"ns":0,"title":"Foo"}]}}"#,
+                }
+            }
+            if has_param(params, "prop", "info") {
+                let titles = param_value(params, "titles") ?? ""
+                if titles != "Foo|Missing|Bad[]" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"error":{"code":"bad-titles","info":"expected titles joined with a pipe"}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"pages":[{"pageid":10,"ns":0,"title":"Foo","length":1234,"lastrevid":77,"contentmodel":"wikitext"},{"pageid":0,"ns":0,"title":"Missing","missing":true},{"pageid":0,"ns":0,"title":"Bad[]","invalid":true,"invalidreason":"badtitle"}]}}"#,
+                }
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for post $action" }
+    }
+}
+
+/// A fake layer whose random list is empty.
+layer Wiki.QueryEmptyRandomFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" && has_param(params, "list", "random") {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{"random":[]}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for post $action" }
+    }
+}
+
+/// Returns a short label for the error `random_page` raises (or "ok").
+fn query_random_error_label() -> str needs { Wiki } {
+    try {
+        let _ = random_page() ?
+        "ok"
+    } catch {
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.ApiError { .. } => "apierror",
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.EditConflict => "editconflict",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+test "query: search maps fields" {
+    provide { Wiki.QueryFake } {
+        let results = search("alpha", 2) ?
+        assert results.len() == 2
+        assert results[0].title == "Alpha"
+        assert results[0].ns == 0
+        assert results[0].pageid == 101
+        assert results[0].size == 100
+        assert results[0].wordcount == 10
+        assert results[0].timestamp == "2024-01-01T00:00:00Z"
+        assert results[0].snippet.contains("searchmatch")
+        assert results[1].title == "Beta"
+        assert results[1].pageid == 102
+        assert results[1].snippet == "beta"
+    }
+}
+
+test "query: search follows continuation" {
+    provide { Wiki.QueryFake } {
+        let results = search("alpha", 3) ?
+        assert results.len() == 3
+        assert results[0].title == "Alpha"
+        assert results[1].title == "Beta"
+        assert results[2].title == "Gamma"
+        assert results[2].pageid == 103
+    }
+}
+
+test "query: search respects limit" {
+    provide { Wiki.QueryFake } {
+        let one = search("alpha", 1) ?
+        assert one.len() == 1
+        assert one[0].title == "Alpha"
+        let two = search("alpha", 2) ?
+        assert two.len() == 2
+        assert two[1].title == "Beta"
+    }
+}
+
+test "query: prefixsearch maps suggestions" {
+    provide { Wiki.QueryFake } {
+        let suggestions = prefixsearch("Al", 20) ?
+        assert suggestions.len() == 2
+        assert suggestions[0].title == "Alpha"
+        assert suggestions[0].ns == 0
+        assert suggestions[0].pageid == 101
+        assert suggestions[1].title == "Alphabet"
+        assert suggestions[1].pageid == 104
+    }
+}
+
+test "query: allpages maps pages and sends apnamespace=0" {
+    provide { Wiki.QueryFake } {
+        let pages = allpages("Ap", 10) ?
+        assert pages.len() == 2
+        assert pages[0].pageid == 1
+        assert pages[0].ns == 0
+        assert pages[0].title == "Apple"
+        assert pages[1].pageid == 2
+        assert pages[1].title == "Apricot"
+    }
+}
+
+test "query: random_page maps id to pageid" {
+    provide { Wiki.QueryFake } {
+        let page = random_page() ?
+        assert page.pageid == 123
+        assert page.ns == 0
+        assert page.title == "Foo"
+    }
+}
+
+test "query: random_page fails PageNotFound when list is empty" {
+    provide { Wiki.QueryEmptyRandomFake } {
+        assert query_random_error_label() == "pagenotfound"
+    }
+}
+
+test "query: page_info_many joins titles and handles missing/invalid" {
+    provide { Wiki.QueryFake } {
+        let titles: Vec<str> = ["Foo", "Missing", "Bad[]"]
+        let infos = page_info_many(titles) ?
+        assert infos.len() == 3
+        assert infos[0].pageid == 10
+        assert infos[0].ns == 0
+        assert infos[0].title == "Foo"
+        assert infos[0].exists
+        assert !infos[0].is_redirect
+        assert infos[0].size == 1234
+        assert infos[0].lastrevid == 77
+        assert infos[0].contentmodel == "wikitext"
+        assert infos[1].pageid == 0
+        assert infos[1].title == "Missing"
+        assert !infos[1].exists
+        assert infos[1].size == 0
+        assert infos[1].contentmodel == ""
+        assert infos[2].pageid == 0
+        assert infos[2].title == "Bad[]"
+        assert !infos[2].exists
+    }
+}
+
+test "query: zero limit and empty titles return empty without failing" {
+    provide { Wiki.QueryFake } {
+        let no_search = search("alpha", 0) ?
+        assert no_search.len() == 0
+        let no_prefix = prefixsearch("Al", 0) ?
+        assert no_prefix.len() == 0
+        let no_pages = allpages("Ap", 0) ?
+        assert no_pages.len() == 0
+        let no_titles: Vec<str> = []
+        let no_infos = page_info_many(no_titles) ?
+        assert no_infos.len() == 0
+    }
+}

@@ -1,6 +1,6 @@
 ---
 name: wikibot-blood
-description: Build, change, test or debug a MediaWiki bot with wikibot.blood, the pywikibot-alike client framework for the Blood language. Use when a task touches `wikibot.page_content`, `wikibot.edit_page_with`, `wikibot.EditOptions`, `wikibot.page_info`, `wikibot.page_revisions`, `wikibot.diff_revisions`, `wikibot.Wiki`, `wikibot.WikiError` or `wikibot.Wiki.Fake`.
+description: Build, change, test or debug a MediaWiki bot with wikibot.blood, the pywikibot-alike client framework for the Blood language. Use when a task touches `wikibot.page_content`, `wikibot.edit_page_with`, `wikibot.EditOptions`, `wikibot.page_info`, `wikibot.page_revisions`, `wikibot.diff_revisions`, `wikibot.search`, `wikibot.allpages`, `wikibot.recent_changes`, `wikibot.category_members`, `wikibot.Wiki`, `wikibot.WikiError` or `wikibot.Wiki.Fake`.
 ---
 
 # wikibot.blood
@@ -17,7 +17,7 @@ blood test --engine vm                     # runs without a real wiki (native en
 blood lint                                 # style and naming
 ```
 
-Tests provide `Wiki.TestFake` (an in-memory fake that returns canned MediaWiki JSON), so no network and no account are needed. Production provides `Wiki.Live` (real HTTP to the wiki API).
+Tests provide `Wiki.TestFake` (an in-memory fake that returns canned MediaWiki JSON), so no network and no account are needed; the v0.3 list tests use their own fakes (`Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake`, `Wiki.GraphFake`). Production provides `Wiki.Live` (real HTTP to the wiki API). At v0.3, `blood test --engine vm` picks 81 tests: 79 pass, 2 fail from the pre-existing VM deep-JSON `page_content` limitation.
 
 ## A new bot
 
@@ -30,7 +30,7 @@ Package {
     deps: [
         Dep {
             name: "wikibot.blood"
-            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.1.0", path: "wikibot" }
+            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.3.0", path: "wikibot" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
@@ -71,6 +71,17 @@ pub fn main() -> u8 {
 | Check whether a page exists / is a redirect / its size | `page_info("Title")` → `PageInfo` |
 | List a page's recent revisions | `page_revisions("Title", 10)` → `Vec<Revision>` (newest first) |
 | Diff two revisions | `diff_revisions(from_revid, to_revid)` → HTML diff `str` |
+| Search the wiki | `search("query", 10)` → `Vec<SearchResult>` |
+| Suggest titles for a prefix | `prefixsearch("Blo", 10)` → `Vec<SearchSuggestion>` |
+| List pages by prefix | `allpages("Blood", 10)` → `Vec<Page>` |
+| Get one random page | `random_page()` → `Page` (fails `PageNotFound` if none) |
+| Look up info for many titles | `page_info_many(titles)` → `Vec<PageInfo>` (batches of 50) |
+| Read page props / langlinks / extlinks / coordinates | `page_props("Title")`, `langlinks("Title")`, `extlinks("Title")`, `coordinates("Title")` |
+| Watch recent changes / new pages / logs | `recent_changes(10)`, `new_pages(10)`, `log_events(10)` |
+| List a user's contributions | `user_contribs("Alice", 10)` → `Vec<Contribution>` |
+| List category members / template transclusions | `category_members("Category:Science", 10)`, `embedded_in("Template:Stub", 10)` |
+| List backlinks / links here / file usage | `backlinks("Title", 10)`, `links_here("Title", 10)`, `image_usage("File:Example.png", 10)` |
+| Combine two page lists | `intersect_pages(a, b)`, `union_pages(a, b)`, `filter_pages(pages, keep)` |
 | Log in as a user | `login(.User { username, password })` |
 | Log in as a bot | `login(.Bot { username: "User@botname", bot_password })` |
 | Refresh the login token | `login_token()` |
@@ -111,6 +122,35 @@ let html = diff_revisions(100, 101) ?      // HTML diff between revid 100 and re
 - `page_content` and `page_revisions` fail with `WikiError.PageNotFound` for a missing page and `WikiError.InvalidTitle { title }` for an invalid title.
 - `page_info` returns `exists: false` for missing or invalid titles (`exists` is true only when `pageid > 0`); `size` prefers MediaWiki's `length` field and falls back to `size`.
 - `api_url` percent-encodes query keys and values (`std.url.encode_component`), so titles with `&`, `#`, `+`, spaces or non-ASCII text work.
+
+## Queries and listings
+
+v0.3 adds list/query helpers. All return a `Vec` (empty on no match) and declare `needs { Wiki } fails { WikiError, std.json.Bad }`:
+
+```rust
+let hits = search("blood language", 5) ?            // Vec<SearchResult>
+let pages = allpages("Blood", 10) ?                  // Vec<Page>, main namespace
+let members = category_members("Category:Science", 20) ?  // Vec<Page>
+let changes = recent_changes(10) ?                   // Vec<RecentChange>, newest first
+let infos = page_info_many(["Foo", "Missing"]) ?     // Vec<PageInfo>, batches of 50
+let random = random_page() ?                         // Page (fails PageNotFound if none)
+let props = page_props("Title") ?                    // Vec<PageProp>
+let langs = langlinks("Title") ?                     // Vec<LangLink>
+let links = extlinks("Title") ?                      // Vec<ExtLink>
+let coords = coordinates("Title") ?                  // Vec<Coordinate>
+let newpages = new_pages(10) ?                       // Vec<NewPage>
+let logs = log_events(10) ?                          // Vec<LogEvent>
+let contribs = user_contribs("Alice", 10) ?          // Vec<Contribution>
+let embedded = embedded_in("Template:Stub", 10) ?    // Vec<Page>
+let back = backlinks("Title", 10) ?                  // Vec<Page>
+let here = links_here("Title", 10) ?                 // Vec<Page> (prop=linkshere)
+let used = image_usage("File:Example.png", 10) ?     // Vec<Page>
+```
+
+- **`limit` + continuation:** every list function taking `limit` returns at most `limit` items and follows MediaWiki `continue` across requests automatically. Chunks: search 50, prefixsearch ≤20, most lists 500. Capped at **200 rounds**. `limit == 0` returns an empty `Vec` with **no request**.
+- **`page_info_many(titles)`:** batches 50 titles per request joined with `|`; missing/invalid titles come back with `exists: false`.
+- **Pure helpers:** `intersect_pages(a, b)` (in `a` order, deduped), `union_pages(a, b)` (deduped by title, first-seen order), `filter_pages(pages, keep)` where `keep: fn(Page) -> bool`. No `Wiki` needed.
+- **Paging helpers** (`paging.blood`) for custom list queries: `continue_params(body) -> Option<Vec<(str, str)>>`, `next_params(base, body) -> Option<Vec<(str, str)>>`, `clone_params(params)`. Handles string and numeric continuation values (`sroffset`/`psoffset`) via `std.json.Value`.
 
 ## Logging in
 
@@ -165,6 +205,16 @@ match page_content("No such page xyzzy") {
 | `EditOptions` | `summary`, `minor`, `bot`, `watch: Option<bool>`, `section`, `sectiontitle`, `baserevid`, `content_model` |
 | `EditOutcome` | `pageid`, `title`, `oldrevid`, `newrevid`, `result` (`Success` or `NoChange`; `nochange: true` maps to `NoChange` with `newrevid == 0`) |
 | `PageInfo` | `pageid`, `ns`, `title`, `exists`, `is_redirect`, `size`, `lastrevid`, `contentmodel` |
+| `SearchResult` | `title`, `ns`, `pageid`, `size`, `wordcount`, `timestamp`, `snippet` |
+| `SearchSuggestion` | `title`, `ns`, `pageid` |
+| `PageProp` | `name`, `value` |
+| `LangLink` | `lang`, `title` |
+| `ExtLink` | `url` |
+| `Coordinate` | `lat`, `lon`, `primary`, `globe`, `name` |
+| `RecentChange` | `rcid`, `revid`, `old_revid`, `ns`, `title`, `pageid`, `user`, `timestamp`, `comment`, `size` |
+| `NewPage` | `pageid`, `ns`, `title`, `revid`, `user`, `timestamp`, `comment`, `size` |
+| `LogEvent` | `logid`, `ns`, `title`, `pageid`, `logtype`, `logaction`, `user`, `timestamp`, `comment` |
+| `Contribution` | `revid`, `parentid`, `user`, `timestamp`, `comment`, `ns`, `title`, `pageid`, `size` |
 
 Models derive `@derive(std.Json, std.Eq)`, so you can decode API responses yourself with `std.json.decode`. Every model has an `.new()` placeholder constructor (`EditOptions.new()`, `PageInfo.new()`, ...). `Page` is a plain data model only; the action functions take page titles as strings.
 
@@ -237,3 +287,4 @@ Note the API shape difference: pywikibot mutates a `Page` object (`page.text = .
 - `create_page_with` sends `createonly=1`: MediaWiki rejects the edit if the title exists (an API error, not a silent overwrite).
 - Edits are form-encoded POSTs (`Wiki.request_post("edit", ...)`); `Wiki.request` is GET only. Use `request_post` in a custom fake layer for edits and login.
 - `page_revisions` returns revisions newest first and clamps `limit` to `1..=500`; to diff the latest change pass the previous revision's `revid` as `from_revid` and the newest as `to_revid`.
+- v0.3 list functions already follow `continue` for you: pass a `limit` and don't slice or loop. `limit == 0` makes no request; the loop stops after 200 rounds. `intersect_pages` / `union_pages` / `filter_pages` are pure (no `Wiki` needed). `page_info_many` takes a `Vec<str>` and batches 50 titles per request joined with `|`.

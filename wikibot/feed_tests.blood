@@ -1,0 +1,213 @@
+// Tests for feed.blood: recent_changes, new_pages, log_events, user_contribs.
+// Each test provides `Wiki.FeedFake`, an in-memory fake that returns canned
+// MediaWiki JSON (with continuation on the first page) so no network is needed.
+
+/// A fake `Wiki` layer that answers canned feed/list responses.
+layer Wiki.FeedFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action != "query" {
+            fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+        }
+
+        if has_param(params, "list", "recentchanges") {
+            if has_param(params, "rctype", "new") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"recentchanges":[{"rcid":501,"revid":901,"old_revid":0,"ns":0,"title":"Fresh Page","pageid":77,"user":"Creator","timestamp":"2026-01-02T03:04:05Z","comment":"new page","size":321}]}}"#,
+                }
+            }
+            if param_value(params, "rccontinue").is_some() {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"recentchanges":[{"rcid":3,"revid":103,"old_revid":102,"ns":1,"title":"Talk:Third","pageid":30,"user":"Carol","timestamp":"2026-01-01T00:02:00Z","comment":"third","size":30}]}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"continue":{"rccontinue":"20260101000100|2","continue":"||"},"query":{"recentchanges":[{"rcid":1,"revid":101,"old_revid":100,"ns":0,"title":"First","pageid":10,"user":"Alice","timestamp":"2026-01-01T00:00:00Z","comment":"first edit","size":11},{"rcid":2,"revid":102,"old_revid":101,"ns":0,"title":"Second","pageid":20,"user":"Bob","timestamp":"2026-01-01T00:01:00Z","comment":"second edit","size":22}]}}"#,
+            }
+        }
+
+        if has_param(params, "list", "logevents") {
+            if param_value(params, "lecontinue").is_some() {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"logevents":[{"logid":202,"ns":0,"title":"Page B","pageid":12,"type":"delete","action":"delete","user":"Bob","timestamp":"2026-01-01T00:01:00Z","comment":"spam"}]}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"continue":{"lecontinue":"20260101000000|201","continue":"||"},"query":{"logevents":[{"logid":201,"ns":2,"title":"User:Alice","pageid":11,"type":"move","action":"move","user":"Alice","timestamp":"2026-01-01T00:00:00Z","comment":"moved"}]}}"#,
+            }
+        }
+
+        if has_param(params, "list", "usercontribs") {
+            let user = param_value(params, "ucuser") ?? ""
+            if user != "Alice" {
+                fail WikiError.ApiError { code: "no-fixture", info: "unknown ucuser $user" }
+            }
+            if param_value(params, "uccontinue").is_some() {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"usercontribs":[{"revid":402,"parentid":401,"user":"Alice","timestamp":"2026-01-01T00:01:00Z","comment":"second","ns":0,"title":"Beta","pageid":22,"size":222}]}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"continue":{"uccontinue":"20260101000000|401","continue":"||"},"query":{"usercontribs":[{"revid":401,"parentid":400,"user":"Alice","timestamp":"2026-01-01T00:00:00Z","comment":"first","ns":0,"title":"Alpha","pageid":21,"size":111}]}}"#,
+            }
+        }
+
+        fail WikiError.ApiError { code: "no-fixture", info: "no list fixture" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "feed fake has no POST fixture for $action" }
+    }
+}
+
+test "feed: recent_changes follows continuation" {
+    provide { Wiki.FeedFake } {
+        let changes = recent_changes(10) ?
+        assert changes.len() == 3
+        let first = changes.get_cloned(0) ?? fail WikiError.ApiError { code: "test", info: "missing item 0" }
+        assert first.rcid == 1
+        assert first.revid == 101
+        assert first.old_revid == 100
+        assert first.ns == 0
+        assert first.title == "First"
+        assert first.pageid == 10
+        assert first.user == "Alice"
+        assert first.timestamp == "2026-01-01T00:00:00Z"
+        assert first.comment == "first edit"
+        assert first.size == 11
+        let third = changes.get_cloned(2) ?? fail WikiError.ApiError { code: "test", info: "missing item 2" }
+        assert third.rcid == 3
+        assert third.title == "Talk:Third"
+        assert third.ns == 1
+        assert third.user == "Carol"
+    }
+}
+
+test "feed: recent_changes stops at limit" {
+    provide { Wiki.FeedFake } {
+        let one = recent_changes(1) ?
+        assert one.len() == 1
+        let first = one.get_cloned(0) ?? fail WikiError.ApiError { code: "test", info: "missing item 0" }
+        assert first.rcid == 1
+        let two = recent_changes(2) ?
+        assert two.len() == 2
+    }
+}
+
+test "feed: recent_changes with zero limit makes no request" {
+    provide { Wiki.FeedFake } {
+        let none = recent_changes(0) ?
+        assert none.len() == 0
+    }
+}
+
+test "feed: new_pages requests rctype=new and maps recentchanges shape" {
+    provide { Wiki.FeedFake } {
+        let pages = new_pages(5) ?
+        assert pages.len() == 1
+        let p = pages.get_cloned(0) ?? fail WikiError.ApiError { code: "test", info: "missing page 0" }
+        assert p.pageid == 77
+        assert p.ns == 0
+        assert p.title == "Fresh Page"
+        assert p.revid == 901
+        assert p.user == "Creator"
+        assert p.timestamp == "2026-01-02T03:04:05Z"
+        assert p.comment == "new page"
+        assert p.size == 321
+    }
+}
+
+test "feed: new_pages with zero limit makes no request" {
+    provide { Wiki.FeedFake } {
+        let pages = new_pages(0) ?
+        assert pages.len() == 0
+    }
+}
+
+test "feed: log_events decodes type and action and follows continuation" {
+    provide { Wiki.FeedFake } {
+        let events = log_events(10) ?
+        assert events.len() == 2
+        let first = events.get_cloned(0) ?? fail WikiError.ApiError { code: "test", info: "missing event 0" }
+        assert first.logid == 201
+        assert first.ns == 2
+        assert first.title == "User:Alice"
+        assert first.pageid == 11
+        assert first.logtype == "move"
+        assert first.logaction == "move"
+        assert first.user == "Alice"
+        assert first.timestamp == "2026-01-01T00:00:00Z"
+        assert first.comment == "moved"
+        let second = events.get_cloned(1) ?? fail WikiError.ApiError { code: "test", info: "missing event 1" }
+        assert second.logid == 202
+        assert second.logtype == "delete"
+        assert second.logaction == "delete"
+        assert second.title == "Page B"
+    }
+}
+
+test "feed: log_events stops at limit" {
+    provide { Wiki.FeedFake } {
+        let one = log_events(1) ?
+        assert one.len() == 1
+        let first = one.get_cloned(0) ?? fail WikiError.ApiError { code: "test", info: "missing event 0" }
+        assert first.logid == 201
+    }
+}
+
+test "feed: user_contribs passes ucuser and follows continuation" {
+    provide { Wiki.FeedFake } {
+        let contribs = user_contribs("Alice", 10) ?
+        assert contribs.len() == 2
+        let first = contribs.get_cloned(0) ?? fail WikiError.ApiError { code: "test", info: "missing contrib 0" }
+        assert first.revid == 401
+        assert first.parentid == 400
+        assert first.user == "Alice"
+        assert first.timestamp == "2026-01-01T00:00:00Z"
+        assert first.comment == "first"
+        assert first.ns == 0
+        assert first.title == "Alpha"
+        assert first.pageid == 21
+        assert first.size == 111
+        let second = contribs.get_cloned(1) ?? fail WikiError.ApiError { code: "test", info: "missing contrib 1" }
+        assert second.revid == 402
+        assert second.parentid == 401
+        assert second.title == "Beta"
+        assert second.size == 222
+    }
+}
+
+test "feed: user_contribs fails for unknown user and stops at limit" {
+    provide { Wiki.FeedFake } {
+        let one = user_contribs("Alice", 1) ?
+        assert one.len() == 1
+        let result = try {
+            let _ = user_contribs("Mallory", 5) ?
+            ""
+        } catch {
+            WikiError.ApiError { code, info } => code,
+            WikiError.EditConflict => "editconflict",
+            WikiError.PageNotFound { .. } => "pagenotfound",
+            WikiError.InvalidToken => "invalidtoken",
+            WikiError.InvalidTitle { .. } => "invalidtitle",
+            WikiError.HttpError { .. } => "httperror",
+            WikiError.JsonError { .. } => "jsonerror",
+            WikiError.NotLoggedIn => "notloggedin",
+            std.json.Bad { .. } => "badjson",
+        }
+        assert result == "no-fixture"
+    }
+}
+
+test "feed: user_contribs with zero limit makes no request" {
+    provide { Wiki.FeedFake } {
+        let none = user_contribs("Mallory", 0) ?
+        assert none.len() == 0
+    }
+}

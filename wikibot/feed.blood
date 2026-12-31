@@ -1,0 +1,363 @@
+// Feed and activity list queries over `Wiki.request`:
+// recent changes, new pages, log events and user contributions.
+
+/// One entry from `list=recentchanges`.
+@derive(std.Json, std.Eq)
+pub struct RecentChange {
+    pub rcid: u64,
+    pub revid: u64,
+    pub old_revid: u64,
+    pub ns: u64,
+    pub title: str,
+    pub pageid: u64,
+    pub user: str,
+    pub timestamp: str,
+    pub comment: str,
+    pub size: u64,
+}
+
+/// One newly created page (from `list=recentchanges&rctype=new`).
+@derive(std.Json, std.Eq)
+pub struct NewPage {
+    pub pageid: u64,
+    pub ns: u64,
+    pub title: str,
+    pub revid: u64,
+    pub user: str,
+    pub timestamp: str,
+    pub comment: str,
+    pub size: u64,
+}
+
+/// One entry from `list=logevents`.
+@derive(std.Json, std.Eq)
+pub struct LogEvent {
+    pub logid: u64,
+    pub ns: u64,
+    pub title: str,
+    pub pageid: u64,
+    pub logtype: str,
+    pub logaction: str,
+    pub user: str,
+    pub timestamp: str,
+    pub comment: str,
+}
+
+/// One entry from `list=usercontribs`.
+@derive(std.Json, std.Eq)
+pub struct Contribution {
+    pub revid: u64,
+    pub parentid: u64,
+    pub user: str,
+    pub timestamp: str,
+    pub comment: str,
+    pub ns: u64,
+    pub title: str,
+    pub pageid: u64,
+    pub size: u64,
+}
+
+// ----- Recent changes decode targets -----
+
+@derive(std.Json, std.Eq)
+struct FeedRcItem {
+    pub rcid: Option<u64>,
+    pub revid: Option<u64>,
+    pub old_revid: Option<u64>,
+    pub ns: Option<u64>,
+    pub title: Option<str>,
+    pub pageid: Option<u64>,
+    pub user: Option<str>,
+    pub timestamp: Option<str>,
+    pub comment: Option<str>,
+    pub size: Option<u64>,
+}
+
+@derive(std.Json, std.Eq)
+struct FeedRcQuery {
+    pub recentchanges: Option<Vec<FeedRcItem>>,
+}
+
+@derive(std.Json, std.Eq)
+struct FeedRcEnvelope {
+    pub query: Option<FeedRcQuery>,
+}
+
+// ----- Log events decode targets -----
+
+@derive(std.Json, std.Eq)
+struct FeedLogItem {
+    pub logid: Option<u64>,
+    pub ns: Option<u64>,
+    pub title: Option<str>,
+    pub pageid: Option<u64>,
+    @std.Json(rename: "type")
+    pub logtype: Option<str>,
+    @std.Json(rename: "action")
+    pub logaction: Option<str>,
+    pub user: Option<str>,
+    pub timestamp: Option<str>,
+    pub comment: Option<str>,
+}
+
+@derive(std.Json, std.Eq)
+struct FeedLogQuery {
+    pub logevents: Option<Vec<FeedLogItem>>,
+}
+
+@derive(std.Json, std.Eq)
+struct FeedLogEnvelope {
+    pub query: Option<FeedLogQuery>,
+}
+
+// ----- User contributions decode targets -----
+
+@derive(std.Json, std.Eq)
+struct FeedUcItem {
+    pub revid: Option<u64>,
+    pub parentid: Option<u64>,
+    pub user: Option<str>,
+    pub timestamp: Option<str>,
+    pub comment: Option<str>,
+    pub ns: Option<u64>,
+    pub title: Option<str>,
+    pub pageid: Option<u64>,
+    pub size: Option<u64>,
+}
+
+@derive(std.Json, std.Eq)
+struct FeedUcQuery {
+    pub usercontribs: Option<Vec<FeedUcItem>>,
+}
+
+@derive(std.Json, std.Eq)
+struct FeedUcEnvelope {
+    pub query: Option<FeedUcQuery>,
+}
+
+/// Maps a raw recentchanges item to `RecentChange`.
+fn feed_map_rc(item: FeedRcItem) -> RecentChange {
+    RecentChange {
+        rcid: item.rcid ?? 0,
+        revid: item.revid ?? 0,
+        old_revid: item.old_revid ?? 0,
+        ns: item.ns ?? 0,
+        title: item.title.clone() ?? "",
+        pageid: item.pageid ?? 0,
+        user: item.user.clone() ?? "",
+        timestamp: item.timestamp.clone() ?? "",
+        comment: item.comment.clone() ?? "",
+        size: item.size ?? 0,
+    }
+}
+
+/// Fetches recent changes (`list=recentchanges`), newest first, following
+/// continuation until `limit` entries are collected or the list ends.
+pub fn recent_changes(limit: u64) -> Vec<RecentChange> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<RecentChange>()
+    if limit == 0 {
+        return out
+    }
+    let base: Vec<(str, str)> = [
+        ("list", "recentchanges"),
+        ("rclimit", "500"),
+        ("rcprop", "title|ids|sizes|flags|user|comment|timestamp"),
+    ]
+    let params = clone_params(base)
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: FeedRcEnvelope = decode_body<FeedRcEnvelope>(resp.body) ?
+        match parsed.query {
+            .Some(q) => match q.recentchanges {
+                .Some(items) => {
+                    let i: u64 = 0
+                    loop (i: u64 = i) {
+                        if i >= items.len() { break }
+                        if out.len() >= limit { break }
+                        match items.get_cloned(i) {
+                            .Some(item) => out.push(feed_map_rc(item)),
+                            .None => (),
+                        }
+                        continue(i + 1)
+                    }
+                },
+                .None => (),
+            },
+            .None => (),
+        }
+        if out.len() >= limit { break }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}
+
+/// Fetches newly created pages (`list=recentchanges&rctype=new`), newest
+/// first, following continuation until `limit` entries are collected.
+pub fn new_pages(limit: u64) -> Vec<NewPage> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<NewPage>()
+    if limit == 0 {
+        return out
+    }
+    let base: Vec<(str, str)> = [
+        ("list", "recentchanges"),
+        ("rctype", "new"),
+        ("rclimit", "500"),
+        ("rcprop", "title|ids|sizes|flags|user|comment|timestamp|patrolled"),
+    ]
+    let params = clone_params(base)
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: FeedRcEnvelope = decode_body<FeedRcEnvelope>(resp.body) ?
+        match parsed.query {
+            .Some(q) => match q.recentchanges {
+                .Some(items) => {
+                    let i: u64 = 0
+                    loop (i: u64 = i) {
+                        if i >= items.len() { break }
+                        if out.len() >= limit { break }
+                        match items.get_cloned(i) {
+                            .Some(item) => out.push(NewPage {
+                                pageid: item.pageid ?? 0,
+                                ns: item.ns ?? 0,
+                                title: item.title.clone() ?? "",
+                                revid: item.revid ?? 0,
+                                user: item.user.clone() ?? "",
+                                timestamp: item.timestamp.clone() ?? "",
+                                comment: item.comment.clone() ?? "",
+                                size: item.size ?? 0,
+                            }),
+                            .None => (),
+                        }
+                        continue(i + 1)
+                    }
+                },
+                .None => (),
+            },
+            .None => (),
+        }
+        if out.len() >= limit { break }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}
+
+/// Fetches log events (`list=logevents`), newest first, following
+/// continuation until `limit` entries are collected or the list ends.
+pub fn log_events(limit: u64) -> Vec<LogEvent> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<LogEvent>()
+    if limit == 0 {
+        return out
+    }
+    let base: Vec<(str, str)> = [
+        ("list", "logevents"),
+        ("lelimit", "500"),
+        ("leprop", "ids|title|type|user|timestamp|comment|details|tags"),
+    ]
+    let params = clone_params(base)
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: FeedLogEnvelope = decode_body<FeedLogEnvelope>(resp.body) ?
+        match parsed.query {
+            .Some(q) => match q.logevents {
+                .Some(items) => {
+                    let i: u64 = 0
+                    loop (i: u64 = i) {
+                        if i >= items.len() { break }
+                        if out.len() >= limit { break }
+                        match items.get_cloned(i) {
+                            .Some(item) => out.push(LogEvent {
+                                logid: item.logid ?? 0,
+                                ns: item.ns ?? 0,
+                                title: item.title.clone() ?? "",
+                                pageid: item.pageid ?? 0,
+                                logtype: item.logtype.clone() ?? "",
+                                logaction: item.logaction.clone() ?? "",
+                                user: item.user.clone() ?? "",
+                                timestamp: item.timestamp.clone() ?? "",
+                                comment: item.comment.clone() ?? "",
+                            }),
+                            .None => (),
+                        }
+                        continue(i + 1)
+                    }
+                },
+                .None => (),
+            },
+            .None => (),
+        }
+        if out.len() >= limit { break }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}
+
+/// Fetches contributions by `user` (`list=usercontribs`), newest first,
+/// following continuation until `limit` entries are collected.
+pub fn user_contribs(user: str, limit: u64) -> Vec<Contribution> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<Contribution>()
+    if limit == 0 {
+        return out
+    }
+    let base: Vec<(str, str)> = [
+        ("list", "usercontribs"),
+        ("ucuser", user.clone()),
+        ("uclimit", "500"),
+        ("ucprop", "ids|title|size|timestamp|comment|user"),
+    ]
+    let params = clone_params(base)
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: FeedUcEnvelope = decode_body<FeedUcEnvelope>(resp.body) ?
+        match parsed.query {
+            .Some(q) => match q.usercontribs {
+                .Some(items) => {
+                    let i: u64 = 0
+                    loop (i: u64 = i) {
+                        if i >= items.len() { break }
+                        if out.len() >= limit { break }
+                        match items.get_cloned(i) {
+                            .Some(item) => out.push(Contribution {
+                                revid: item.revid ?? 0,
+                                parentid: item.parentid ?? 0,
+                                user: item.user.clone() ?? "",
+                                timestamp: item.timestamp.clone() ?? "",
+                                comment: item.comment.clone() ?? "",
+                                ns: item.ns ?? 0,
+                                title: item.title.clone() ?? "",
+                                pageid: item.pageid ?? 0,
+                                size: item.size ?? 0,
+                            }),
+                            .None => (),
+                        }
+                        continue(i + 1)
+                    }
+                },
+                .None => (),
+            },
+            .None => (),
+        }
+        if out.len() >= limit { break }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}

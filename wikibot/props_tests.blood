@@ -1,0 +1,158 @@
+// Tests for props.blood: page_props, langlinks, extlinks and coordinates.
+// Uses `Wiki.PropsFake`, which answers canned prop responses by title.
+
+/// A fake `Wiki` layer for prop queries, dispatching on `prop` and `titles`.
+layer Wiki.PropsFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action != "query" {
+            fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+        }
+        let title = param_value(params, "titles") ?? ""
+        if title == "MissingPage" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{"pages":[{"pageid":0,"ns":0,"title":"MissingPage","missing":true}]}}"#,
+            }
+        }
+        if has_param(params, "prop", "pageprops") {
+            if title == "NoPropsPage" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"pages":[{"pageid":3,"ns":0,"title":"NoPropsPage"}]}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{"pages":[{"pageid":1,"ns":0,"title":"PropsPage","pageprops":{"wikibase_item":"Q42","defaultsort":"Alpha","disambiguation":"en"}}]}}"#,
+            }
+        }
+        if has_param(params, "prop", "langlinks") {
+            if has_param(params, "llcontinue", "ll|LangPage|2") {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"batchcomplete":"","query":{"pages":[{"pageid":2,"ns":0,"title":"LangPage","langlinks":[{"lang":"es","title":"Español"}]}]}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"continue":{"llcontinue":"ll|LangPage|2","continue":"||"},"query":{"pages":[{"pageid":2,"ns":0,"title":"LangPage","langlinks":[{"lang":"de","title":"Deutsch"},{"lang":"fr","title":"Français"}]}]}}"#,
+            }
+        }
+        if has_param(params, "prop", "extlinks") {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{"pages":[{"pageid":4,"ns":0,"title":"ExtPage","extlinks":[{"url":"https://example.org/a"},{"*":"https://example.org/legacy"}]}]}}"#,
+            }
+        }
+        if has_param(params, "prop", "coordinates") {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{"pages":[{"pageid":5,"ns":0,"title":"CoordPage","coordinates":[{"lat":52.52,"lon":13.405,"primary":true,"globe":"earth","name":"Berlin"},{"lat":48.137,"lon":11.575,"primary":false,"globe":"earth"}]}]}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no prop fixture for $title" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        fail WikiError.ApiError { code: "no-fixture", info: "no post fixture for $action" }
+    }
+}
+
+/// Finds a page property value by name, or `None`.
+fn props_find_prop(list: Vec<PageProp>, name: str) -> Option<str> {
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= list.len() { break }
+        match list.get_cloned(i) {
+            .Some(p) if p.name == name => return .Some(p.value),
+            _ => (),
+        }
+        continue(i + 1)
+    }
+    .None
+}
+
+test "props: page_props returns every name/value pair" {
+    provide { Wiki.PropsFake } {
+        let props = page_props("PropsPage") ?
+        assert props.len() == 3
+        assert props_find_prop(props, "wikibase_item") == .Some("Q42")
+        assert props_find_prop(props, "defaultsort") == .Some("Alpha")
+        assert props_find_prop(props, "disambiguation") == .Some("en")
+        assert props_find_prop(props, "absent") == .None
+    }
+}
+
+test "props: page_props returns empty for a missing page" {
+    provide { Wiki.PropsFake } {
+        let props = page_props("MissingPage") ?
+        assert props.len() == 0
+    }
+}
+
+test "props: page_props returns empty when the prop is absent" {
+    provide { Wiki.PropsFake } {
+        let props = page_props("NoPropsPage") ?
+        assert props.len() == 0
+    }
+}
+
+test "props: langlinks follows continuation and combines rounds" {
+    provide { Wiki.PropsFake } {
+        let links = langlinks("LangPage") ?
+        assert links.len() == 3
+        assert links[0].lang == "de"
+        assert links[0].title == "Deutsch"
+        assert links[1].lang == "fr"
+        assert links[1].title == "Français"
+        assert links[2].lang == "es"
+        assert links[2].title == "Español"
+    }
+}
+
+test "props: langlinks returns empty for a missing page" {
+    provide { Wiki.PropsFake } {
+        let links = langlinks("MissingPage") ?
+        assert links.len() == 0
+    }
+}
+
+test "props: extlinks reads url and legacy star keys" {
+    provide { Wiki.PropsFake } {
+        let links = extlinks("ExtPage") ?
+        assert links.len() == 2
+        assert links[0].url == "https://example.org/a"
+        assert links[1].url == "https://example.org/legacy"
+    }
+}
+
+test "props: extlinks returns empty for a missing page" {
+    provide { Wiki.PropsFake } {
+        let links = extlinks("MissingPage") ?
+        assert links.len() == 0
+    }
+}
+
+test "props: coordinates decodes lat lon and metadata" {
+    provide { Wiki.PropsFake } {
+        let coords = coordinates("CoordPage") ?
+        assert coords.len() == 2
+        assert coords[0].lat > 52.5 && coords[0].lat < 52.6
+        assert coords[0].lon > 13.4 && coords[0].lon < 13.5
+        assert coords[0].primary
+        assert coords[0].globe == "earth"
+        assert coords[0].name == "Berlin"
+        assert coords[1].lat > 48.1 && coords[1].lat < 48.2
+        assert coords[1].lon > 11.5 && coords[1].lon < 11.6
+        assert !coords[1].primary
+        assert coords[1].globe == "earth"
+        assert coords[1].name == ""
+    }
+}
+
+test "props: coordinates returns empty for a missing page" {
+    provide { Wiki.PropsFake } {
+        let coords = coordinates("MissingPage") ?
+        assert coords.len() == 0
+    }
+}
