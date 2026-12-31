@@ -20,9 +20,17 @@ layer Wiki.TestFake: Wiki {
                         body: r#"{"query":{"tokens":{"logintoken":"logintoken456"}}}"#,
                     }
                 }
+                if token_type == "csrf" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"tokens":{"csrftoken":"edittoken123"}}}"#,
+                    }
+                }
+                // MediaWiki rejects unknown token types with a warning and an empty
+                // `query.tokens` (e.g. `type=edit`), so `edit_token` must ask for `csrf`.
                 return ApiResponse {
                     ok: true,
-                    body: r#"{"query":{"tokens":{"csrftoken":"edittoken123"}}}"#,
+                    body: r#"{"batchcomplete":true,"warnings":{"tokens":{"warnings":"Unrecognized value for parameter \"type\": edit"}},"query":{"tokens":{}}}"#,
                 }
             }
             // default: page content

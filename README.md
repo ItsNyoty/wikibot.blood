@@ -85,6 +85,12 @@ blood run
 WIKI_API_BASE="https://commons.wikimedia.org/w/api.php" blood run
 ```
 
+`Wiki.Live` sends `User-Agent: wikibot.blood/0.3.0 (https://github.com/ItsNyoty/wikibot.blood)`. Wikimedia's User-Agent policy asks for a name, a version and a contact, so before editing on a real wiki set `WIKI_USER_AGENT` to identify your own bot:
+
+```sh
+WIKI_USER_AGENT="mybot/1.0 (https://example.org/mybot; me@example.org)" blood run
+```
+
 ## Reading a page
 
 ```rust

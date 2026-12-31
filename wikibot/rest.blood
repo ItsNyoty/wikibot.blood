@@ -53,11 +53,13 @@ pub fn page_content(title: str) -> PageContent needs { Wiki } fails { WikiError,
     }
 }
 
-/// Fetches a fresh edit token (`query&meta=tokens&type=edit`).
+/// Fetches a fresh edit token (`query&meta=tokens&type=csrf`).
+/// MediaWiki only knows the token types `csrf`, `login`, `patrol`, ... —
+/// `type=edit` is rejected and returns an empty `query.tokens`.
 pub fn edit_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
     let resp = Wiki.request("query", [
         ("meta", "tokens"),
-        ("type", "edit"),
+        ("type", "csrf"),
     ]) ?
     let parsed: ApiTokens = decode_body<ApiTokens>(resp.body) ?
     let token = parsed.query.tokens.csrftoken
