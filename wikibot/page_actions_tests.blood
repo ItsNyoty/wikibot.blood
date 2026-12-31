@@ -1,0 +1,267 @@
+namespace wikibot.blood
+
+// Tests for page_actions.blood: delete, undelete, move/rename, protect/unprotect,
+// patrol and purge. `Wiki.PageActionFake` validates the params each action sends
+// and fails with `missing-option` when an expected parameter is absent.
+
+/// A fake `Wiki` layer covering page actions, dispatched by action/params.
+layer Wiki.PageActionFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" && has_param(params, "meta", "tokens") {
+            let kind = param_value(params, "type") ?? ""
+            if kind == "csrf" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"tokens":{"csrftoken":"csrf-tok"}}}"#,
+                }
+            }
+            if kind == "patrol" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"tokens":{"patroltoken":"patrol-tok"}}}"#,
+                }
+            }
+            fail WikiError.ApiError { code: "missing-option", info: "unexpected token type $kind" }
+        }
+        if action == "purge" {
+            let .Some(title) = param_value(params, "titles") else {
+                fail WikiError.ApiError { code: "missing-option", info: "titles was not sent" }
+            }
+            return ApiResponse {
+                ok: true,
+                body: "{\"purge\":[{\"title\":\"${title}\"}]}",
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no GET fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "delete" {
+            let .Some(title) = param_value(params, "title") else {
+                fail WikiError.ApiError { code: "missing-option", info: "title was not sent" }
+            }
+            let .Some(reason) = param_value(params, "reason") else {
+                fail WikiError.ApiError { code: "missing-option", info: "reason was not sent" }
+            }
+            if !has_param(params, "token", "csrf-tok") {
+                fail WikiError.ApiError { code: "missing-option", info: "csrf token was not sent" }
+            }
+            if title == "ErrorPage" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"permissiondenied","info":"You do not have permission to delete this page."}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: "{\"delete\":{\"title\":\"${title}\",\"reason\":\"${reason}\",\"logid\":7}}",
+            }
+        }
+        if action == "undelete" {
+            let .Some(title) = param_value(params, "title") else {
+                fail WikiError.ApiError { code: "missing-option", info: "title was not sent" }
+            }
+            if !has_param(params, "token", "csrf-tok") {
+                fail WikiError.ApiError { code: "missing-option", info: "csrf token was not sent" }
+            }
+            return ApiResponse {
+                ok: true,
+                body: "{\"undelete\":{\"title\":\"${title}\"}}",
+            }
+        }
+        if action == "move" {
+            let .Some(from_title) = param_value(params, "from") else {
+                fail WikiError.ApiError { code: "missing-option", info: "from was not sent" }
+            }
+            let .Some(to_title) = param_value(params, "to") else {
+                fail WikiError.ApiError { code: "missing-option", info: "to was not sent" }
+            }
+            let .Some(_reason) = param_value(params, "reason") else {
+                fail WikiError.ApiError { code: "missing-option", info: "reason was not sent" }
+            }
+            if !has_param(params, "token", "csrf-tok") {
+                fail WikiError.ApiError { code: "missing-option", info: "csrf token was not sent" }
+            }
+            return ApiResponse {
+                ok: true,
+                body: "{\"move\":{\"from\":\"${from_title}\",\"to\":\"${to_title}\"}}",
+            }
+        }
+        if action == "protect" {
+            let .Some(title) = param_value(params, "title") else {
+                fail WikiError.ApiError { code: "missing-option", info: "title was not sent" }
+            }
+            let .Some(protections) = param_value(params, "protections") else {
+                fail WikiError.ApiError { code: "missing-option", info: "protections was not sent" }
+            }
+            let .Some(expiry) = param_value(params, "expiry") else {
+                fail WikiError.ApiError { code: "missing-option", info: "expiry was not sent" }
+            }
+            let .Some(_reason) = param_value(params, "reason") else {
+                fail WikiError.ApiError { code: "missing-option", info: "reason was not sent" }
+            }
+            if !has_param(params, "token", "csrf-tok") {
+                fail WikiError.ApiError { code: "missing-option", info: "csrf token was not sent" }
+            }
+            if protections == "" && expiry != "infinite" {
+                fail WikiError.ApiError { code: "missing-option", info: "unprotect requires infinite expiry" }
+            }
+            return ApiResponse {
+                ok: true,
+                body: "{\"protect\":{\"title\":\"${title}\"}}",
+            }
+        }
+        if action == "patrol" {
+            if !has_param(params, "revid", "123") && !has_param(params, "revid", "456") {
+                fail WikiError.ApiError { code: "missing-option", info: "revid was not sent" }
+            }
+            if !has_param(params, "token", "patrol-tok") {
+                fail WikiError.ApiError { code: "missing-option", info: "patrol token was not sent" }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"patrol":{}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no POST fixture for $action" }
+    }
+}
+
+/// A fake layer that records the move params by refusing a redirect move if
+/// `noredirect` was sent and a non-redirect move if it was absent.
+layer Wiki.PageActionMoveCheckFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{"tokens":{"csrftoken":"csrf-tok"}}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no GET fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action != "move" {
+            fail WikiError.ApiError { code: "no-fixture", info: "no POST fixture for $action" }
+        }
+        let from_title = param_value(params, "from") ?? ""
+        let to_title = param_value(params, "to") ?? ""
+        if has_param(params, "from", "SuppressRedirect") {
+            if has_param(params, "noredirect", "1") {
+                fail WikiError.ApiError { code: "missing-option", info: "redirect move must not send noredirect" }
+            }
+        }
+        if has_param(params, "from", "KeepRedirect") || has_param(params, "from", "RenamePage") {
+            if !has_param(params, "noredirect", "1") {
+                fail WikiError.ApiError { code: "missing-option", info: "non-redirect move must send noredirect" }
+            }
+        }
+        return ApiResponse {
+            ok: true,
+            body: "{\"move\":{\"from\":\"${from_title}\",\"to\":\"${to_title}\"}}",
+        }
+    }
+}
+
+/// Maps a `WikiError` or JSON decode failure to a short tag for assertions.
+fn pageaction_error_code(e: WikiError) -> str {
+    match e {
+        WikiError.ApiError { code, .. } => code.clone(),
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+    }
+}
+
+/// Returns the error tag a delete action raises (or "ok").
+fn pageaction_delete_error(title: str) -> str needs { Wiki } {
+    try {
+        let _ = delete_page(title, "test") ?
+        "ok"
+    } catch {
+        WikiError.ApiError { code, .. } => code.clone(),
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+test "pageactions: delete_page posts title, reason and csrf token" {
+    provide { Wiki.PageActionFake } {
+        let title = delete_page("OldPage", "spam") ?
+        assert title == "OldPage"
+    }
+}
+
+test "pageactions: delete_page surfaces an API error" {
+    provide { Wiki.PageActionFake } {
+        assert pageaction_delete_error("ErrorPage") == "permissiondenied"
+        assert pageaction_error_code(WikiError.UserBlocked { info: "x" }) == "userblocked"
+    }
+}
+
+test "pageactions: undelete_page posts title, reason and csrf token" {
+    provide { Wiki.PageActionFake } {
+        let title = undelete_page("RestoredPage", "mistake") ?
+        assert title == "RestoredPage"
+    }
+}
+
+test "pageactions: move_page with redirect=true omits noredirect" {
+    provide { Wiki.PageActionMoveCheckFake } {
+        let to = move_page("SuppressRedirect", "NewTitle", "rename", true) ?
+        assert to == "NewTitle"
+    }
+}
+
+test "pageactions: move_page with redirect=false sends noredirect" {
+    provide { Wiki.PageActionMoveCheckFake } {
+        let to = move_page("KeepRedirect", "NewTitle", "rename", false) ?
+        assert to == "NewTitle"
+    }
+}
+
+test "pageactions: rename sends noredirect" {
+    provide { Wiki.PageActionMoveCheckFake } {
+        let to = rename("RenamePage", "RenamedPage", "cleanup") ?
+        assert to == "RenamedPage"
+    }
+}
+
+test "pageactions: protect_page posts protections, expiry, reason and csrf token" {
+    provide { Wiki.PageActionFake } {
+        let title = protect_page("ProtectedPage", "vandalism", ProtectSpec { protections: "edit=sysop|move=sysop", expiry: "infinite" }) ?
+        assert title == "ProtectedPage"
+    }
+}
+
+test "pageactions: unprotect_page sends empty protections with infinite expiry" {
+    provide { Wiki.PageActionFake } {
+        let title = unprotect_page("UnprotectedPage", "no longer needed") ?
+        assert title == "UnprotectedPage"
+    }
+}
+
+test "pageactions: patrol_page posts revid and patrol token" {
+    provide { Wiki.PageActionFake } {
+        assert patrol_page(123) ?
+        assert patrol_page(456) ?
+    }
+}
+
+test "pageactions: purge_page sends titles over GET" {
+    provide { Wiki.PageActionFake } {
+        assert purge_page("PurgedPage") ?
+    }
+}

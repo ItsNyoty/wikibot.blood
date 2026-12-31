@@ -1,0 +1,113 @@
+namespace wikibot.blood
+
+// Watchlist: add/remove pages from the watchlist and list watched pages.
+
+// ----- JSON decode targets -----
+
+/// One watched page entry returned by `list=watchlist`.
+@derive(std.Json, std.Eq)
+pub struct WatchPageItem {
+    pub pageid: Option<u64>,
+    pub ns: Option<u64>,
+    pub title: Option<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct WatchListEnvelope {
+    pub query: WatchListQuery,
+}
+
+@derive(std.Json, std.Eq)
+pub struct WatchListQuery {
+    pub watchlist: Option<Vec<WatchPageItem>>,
+}
+
+/// `action=watch` result shape.
+@derive(std.Json, std.Eq)
+pub struct WatchActionEnvelope {
+    pub watch: Option<WatchActionData>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct WatchActionData {
+    pub title: Option<str>,
+    pub watched: Option<bool>,
+}
+
+// ----- Helpers -----
+
+fn watch_page_of(item: WatchPageItem) -> Page {
+    Page {
+        pageid: item.pageid ?? 0,
+        ns: item.ns ?? 0,
+        title: (item.title ?? "").clone(),
+    }
+}
+
+fn watch_append_items(mut out: Vec<Page>, items: Vec<WatchPageItem>, limit: u64) {
+    let i: u64 = 0
+    loop (i: u64 = i) {
+        if i >= items.len() { break }
+        if out.len() >= limit { break }
+        match items.get_cloned(i) {
+            .Some(item) => out.push(watch_page_of(item)),
+            .None => (),
+        }
+        continue(i + 1)
+    }
+}
+
+// ----- Actions -----
+
+/// Adds `title` to the watchlist (`action=watch`).
+pub fn watch_page(title: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+    let token = watch_token() ?
+    let resp = Wiki.request_post("watch", [
+        ("title", title.clone()),
+        ("token", token.token.clone()),
+    ]) ?
+    let _parsed: WatchActionEnvelope = decode_body<WatchActionEnvelope>(resp.body) ?
+    true
+}
+
+/// Removes `title` from the watchlist (`action=watch&unwatch=1`).
+pub fn unwatch_page(title: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+    let token = watch_token() ?
+    let resp = Wiki.request_post("watch", [
+        ("title", title.clone()),
+        ("unwatch", "1"),
+        ("token", token.token.clone()),
+    ]) ?
+    let _parsed: WatchActionEnvelope = decode_body<WatchActionEnvelope>(resp.body) ?
+    true
+}
+
+// ----- List query -----
+
+/// Lists pages on the current user's watchlist, following continuation up to `limit`.
+pub fn watchlist(limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let out = Vec.new<Page>()
+    if limit == 0 { return out }
+    let base: Vec<(str, str)> = [
+        ("list", "watchlist"),
+        ("wlprop", "ids|title|flags"),
+        ("wllimit", "500"),
+    ]
+    let params = clone_params(base)
+    let rounds: u64 = 0
+    loop (rounds: u64 = rounds) {
+        if rounds > 200 { break }
+        let resp = Wiki.request("query", clone_params(params)) ?
+        let parsed: WatchListEnvelope = decode_body<WatchListEnvelope>(resp.body) ?
+        match parsed.query.watchlist {
+            .Some(items) => watch_append_items(mut out, items, limit),
+            .None => (),
+        }
+        if out.len() >= limit { break }
+        match next_params(clone_params(base), resp.body) {
+            .Some(next) => { params = next; continue(rounds + 1) },
+            .None => break,
+        }
+    }
+    out
+}

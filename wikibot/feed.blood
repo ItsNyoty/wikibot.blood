@@ -35,7 +35,9 @@ pub struct NewPage {
 @derive(std.Json, std.Eq)
 pub struct LogEvent {
     pub logid: u64,
-    pub ns: u64,
+    // Namespace IDs are signed in MediaWiki: log entries for `Special:Log/...`
+    // (e.g. suppressed `delete/event` entries) carry `ns: -1`.
+    pub ns: i64,
     pub title: str,
     pub pageid: u64,
     pub logtype: str,
@@ -90,7 +92,8 @@ struct FeedRcEnvelope {
 @derive(std.Json, std.Eq)
 struct FeedLogItem {
     pub logid: Option<u64>,
-    pub ns: Option<u64>,
+    // Signed: log events can target negative namespaces such as `-1` (Special).
+    pub ns: Option<i64>,
     pub title: Option<str>,
     pub pageid: Option<u64>,
     @std.Json(rename: "type")
@@ -209,7 +212,7 @@ pub fn new_pages(limit: u64) -> Vec<NewPage> needs { Wiki } fails { WikiError, s
         ("list", "recentchanges"),
         ("rctype", "new"),
         ("rclimit", "500"),
-        ("rcprop", "title|ids|sizes|flags|user|comment|timestamp|patrolled"),
+        ("rcprop", "title|ids|sizes|flags|user|comment|timestamp"),
     ]
     let params = clone_params(base)
     let rounds: u64 = 0

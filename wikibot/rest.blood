@@ -11,8 +11,12 @@ pub fn site_info() -> SiteInfo needs { Wiki } fails { WikiError, std.json.Bad } 
         ("siprop", "general"),
     ]) ?
     let parsed: ApiQuery = decode_body<ApiQuery>(resp.body) ?
-    let .Some(info) = parsed.query.siteinfo else {
-        fail WikiError.ApiError { code: "no-siteinfo", info: "response has no siteinfo" }
+    let info = match parsed.query.general {
+        .Some(general) => general,
+        .None => match parsed.query.siteinfo {
+            .Some(info) => info,
+            .None => fail WikiError.ApiError { code: "no-siteinfo", info: "response has no siteinfo" },
+        },
     }
     info
 }
@@ -56,7 +60,7 @@ pub fn page_content(title: str) -> PageContent needs { Wiki } fails { WikiError,
 }
 
 /// Fetches a fresh edit token (`query&meta=tokens&type=csrf`).
-/// MediaWiki only knows the token types `csrf`, `login`, `patrol`, ... —
+/// MediaWiki only knows the token types `csrf`, `login`, `patrol`, ... â€”
 /// `type=edit` is rejected and returns an empty `query.tokens`.
 pub fn edit_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
     let resp = Wiki.request("query", [
@@ -109,7 +113,7 @@ pub enum LoginResult {
 /// Returns a `LoginResult` describing the outcome.
 ///
 /// After a successful `LoggedIn` result, subsequent API calls made through
-/// `Wiki.Live` will carry the session — but only if a cookie store is
+/// `Wiki.Live` will carry the session â€” but only if a cookie store is
 /// wired into the HTTP client (see `http.Client.Cookies`).
 pub fn login(method: LoginMethod) -> LoginResult needs { Wiki } fails { WikiError, std.json.Bad } {
     // Step 1: obtain a login token.
@@ -383,8 +387,8 @@ pub fn api_error_of(body: str) -> Option<ApiErrorObject> {
 }
 
 /// Maps a MediaWiki API error to a typed `WikiError` when the code is known:
-/// `notloggedin` / `assertuserfailed` / `assertbotfailed` → `NotLoggedIn`,
-/// `blocked` / `autoblocked` → `UserBlocked`, `editconflict` → `EditConflict`;
+/// `notloggedin` / `assertuserfailed` / `assertbotfailed` â†’ `NotLoggedIn`,
+/// `blocked` / `autoblocked` â†’ `UserBlocked`, `editconflict` â†’ `EditConflict`;
 /// everything else stays `ApiError`.
 pub fn api_error_to_wiki_error(e: ApiErrorObject) -> WikiError {
     match e.code {
@@ -409,7 +413,7 @@ pub fn decode_body<T: std.Json>(body: str) -> T fails { WikiError, std.json.Bad 
 /// Top-level shape of a `query` response.
 @derive(std.Json, std.Eq)
 pub struct ApiQuery {
-    pub batchcomplete: Option<str>,
+    pub batchcomplete: Option<std.json.Value>,
     pub query: Query,
 }
 
@@ -417,6 +421,7 @@ pub struct ApiQuery {
 @derive(std.Json, std.Eq)
 pub struct Query {
     pub pages: Option<Vec<ApiPage>>,
+    pub general: Option<SiteInfo>,
     pub siteinfo: Option<SiteInfo>,
     pub tokens: Option<ApiTokens>,
 }
@@ -464,7 +469,7 @@ pub struct ApiSlot {
 /// `query&meta=tokens` shape.
 @derive(std.Json, std.Eq)
 pub struct ApiTokens {
-    pub batchcomplete: Option<str>,
+    pub batchcomplete: Option<std.json.Value>,
     pub query: TokensQuery,
 }
 
@@ -482,7 +487,7 @@ pub struct Tokens {
 /// `action=login` result shape.
 @derive(std.Json, std.Eq)
 pub struct ApiLogin {
-    pub batchcomplete: Option<str>,
+    pub batchcomplete: Option<std.json.Value>,
     pub login: Option<LoginData>,
 }
 
@@ -499,7 +504,7 @@ pub struct LoginData {
 /// `action=edit` result shape.
 @derive(std.Json, std.Eq)
 pub struct ApiEdit {
-    pub batchcomplete: Option<str>,
+    pub batchcomplete: Option<std.json.Value>,
     pub edit: EditResult,
 }
 

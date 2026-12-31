@@ -95,6 +95,21 @@ test "decodes a siteinfo response" {
     assert info.wikiid == "enwiki"
 }
 
+test "decodes siteinfo from query.general with boolean batchcomplete" {
+    let json = r#"{"batchcomplete":true,"query":{"general":{"sitename":"Wikipedia","server":"https://test.wikipedia.org","wikiid":"testwiki","generator":"MediaWiki 1.48.0-wmf.9"}}}"#
+    let parsed: ApiQuery = std.json.decode(json) ?
+    let is_bool_true = match parsed.batchcomplete {
+        .Some(std.json.Value.Bool { value }) => value,
+        _ => false,
+    }
+    assert is_bool_true
+    let info = parsed.query.general ?? fail WikiError.ApiError { code: "no-siteinfo", info: "missing" }
+    assert info.sitename == "Wikipedia"
+    assert info.server == "https://test.wikipedia.org"
+    assert info.wikiid == "testwiki"
+    assert info.generator == "MediaWiki 1.48.0-wmf.9"
+}
+
 test "decodes an edit token response" {
     let json = r#"{"query":{"tokens":{"csrftoken":"abc123"}}}"#
     let parsed: ApiTokens = std.json.decode(json) ?

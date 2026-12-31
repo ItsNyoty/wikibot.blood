@@ -9,7 +9,7 @@ Repo: https://github.com/ItsNyoty/wikibot.blood · Wiki: https://github.com/ItsN
 - Small, composable helpers over the `Wiki` service (GET + form POST).
 - Track Blood pre-alpha (0.0.28) — no back-compat guarantees before 1.0.
 
-**Current version:** 0.4.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
+**Current version:** 0.5.0 · **Status legend:** ✅ done/shipped · 🟡 partial · ⬜ todo/planned
 
 ---
 
@@ -20,7 +20,7 @@ Repo: https://github.com/ItsNyoty/wikibot.blood · Wiki: https://github.com/ItsN
 - ✅ `edit_token`, `login_token`, `login` (user + BotPasswords)
 - ✅ `LoginMethod`, `LoginResult`, `WikiError`
 - ✅ Models: `Page`, `PageContent`, `Revision`, `User`, `SiteInfo`, `EditToken`
-- ✅ README, `skills/wikibot-blood/SKILL.md`, tests (current suite: 126/126 on VM)
+- ✅ README, `skills/wikibot-blood/SKILL.md`, tests (suite at release: 126/126 on VM)
 - 🟡 Session cookies not persisted (cookie jar missing) — carried into v0.4
 - 🟡 API-level errors not mapped to `WikiError.ApiError` — fixed in v0.2
 
@@ -39,7 +39,7 @@ Goal: make read/edit reliable and useful on real wikis.
 - ✅ **`nochange` / `missing` / `invalid` parsing** — `EditResult` carries `nochange` and `title`; `nochange: true` maps to `EditOutcome.result == "NoChange"` with `newrevid == 0`, and `EditOutcome.title` uses the server title when present. `page_content` / `page_revisions` return `PageNotFound` for `missing: true` and `InvalidTitle` for `invalid: true`; `page_info` returns `exists: false` for either (true only when `pageid > 0`).
 - ✅ **URL encoding** — `api_url` percent-encodes query keys and values via `std.url.encode_component`, so titles with `&`, `#`, `+`, spaces or non-ASCII text work.
 - ✅ **API shape decided** — title-string helper functions (`page_content("Title")`, `edit_page("Title", ...)`, `page_info("Title")`, …) are the canonical API. The `Page` struct is a plain data model with no first-class page-object methods. Documented in README.
-- ✅ README updated (edit options, page info, revisions, diffs, error mapping); current suite is 126 picked / 126 pass under `blood test --engine vm` (the earlier two `page_content` failures were a malformed fake fixture and were fixed)
+- ✅ README updated (edit options, page info, revisions, diffs, error mapping); suite at release: 126 picked / 126 pass under `blood test --engine vm` (the earlier two `page_content` failures were a malformed fake fixture and were fixed)
 
 **Acceptance:** editing with options works; conflict surfaces as `WikiError.EditConflict`; history listing works against `Wiki.Fake`. ✅
 
@@ -58,13 +58,13 @@ Goal: let users find and enumerate content.
 - ✅ **Generator combinations** — pure helpers `intersect_pages(a, b)`, `union_pages(a, b)`, `filter_pages(pages, keep)` (dedupe by title, preserve order).
 - ✅ **Page props** — `page_props(title)`, `langlinks(title)`, `extlinks(title)`, `coordinates(title)` with their own continuation loops.
 - ✅ **Models** — `SearchResult`, `SearchSuggestion`, `PageProp`, `LangLink`, `ExtLink`, `Coordinate`, `RecentChange`, `NewPage`, `LogEvent`, `Contribution` (all derive `std.Json` and `std.Eq`).
-- ✅ README, ROADMAP and skill updated; current suite is 126 picked / 126 pass under `blood test --engine vm` (no failing tests; the earlier two VM `page_content` failures were a malformed fake fixture and were fixed). Test files: `query_tests.blood` (`Wiki.QueryFake`), `props_tests.blood` (`Wiki.PropsFake`), `feed_tests.blood` (`Wiki.FeedFake`), `graph_tests.blood` (`Wiki.GraphFake`).
+- ✅ README, ROADMAP and skill updated; suite at release: 126 picked / 126 pass under `blood test --engine vm` (no failing tests; the earlier two VM `page_content` failures were a malformed fake fixture and were fixed). Test files: `query_tests.blood` (`Wiki.QueryFake`), `props_tests.blood` (`Wiki.PropsFake`), `feed_tests.blood` (`Wiki.FeedFake`), `graph_tests.blood` (`Wiki.GraphFake`).
 
 **Acceptance:** all list helpers paginate via `continue`; tests cover multi-response continuation. ✅
 
 ---
 
-## v0.4.0 — Auth & session (shipped, current)
+## v0.4.0 — Auth & session (shipped)
 
 Goal: real authenticated bots.
 
@@ -81,7 +81,7 @@ Goal: real authenticated bots.
 - ⬜ Cross-wiki / CentralAuth notes (still planned)
 - ⬜ Auto-wire OAuth 1.0a signing into `Wiki.Live` (builder is available, wiring is still planned)
 - ✅ **Default `Wiki.Fake` fixtures** — `meta=userinfo` (anonymous default) and tokens `login`, `csrf`, `patrol` (`test-patrol-token`), `watch` (`test-watch-token`), `rollback` (`test-rollback-token`); unknown token types return an empty token map (so `token(kind)` fails `InvalidToken`).
-- ✅ README, ROADMAP and skill updated; tests 126 picked / 126 pass under `blood test --engine vm` (all passing). New test files: `service_tests.blood` (`Wiki.Fake` fixtures for userinfo/tokens), `tokens_tests.blood` (`Wiki.TokensFake`, `Wiki.TokensAnonFake`), `auth_tests.blood` (`Wiki.AuthUserFake`, `Wiki.AuthAnonFake`, `Wiki.AuthBlockedFake`, `Wiki.AuthNoUserinfoFake`, `Wiki.AuthEmptyQueryFake`, `Wiki.AuthLoginFake`), `oauth_tests.blood` (pure); existing test files updated for `UserBlocked`.
+- ✅ README, ROADMAP and skill updated; tests at release: 126 picked / 126 pass under `blood test --engine vm` (all passing). New test files: `service_tests.blood` (`Wiki.Fake` fixtures for userinfo/tokens), `tokens_tests.blood` (`Wiki.TokensFake`, `Wiki.TokensAnonFake`), `auth_tests.blood` (`Wiki.AuthUserFake`, `Wiki.AuthAnonFake`, `Wiki.AuthBlockedFake`, `Wiki.AuthNoUserinfoFake`, `Wiki.AuthEmptyQueryFake`, `Wiki.AuthLoginFake`), `oauth_tests.blood` (pure); existing test files updated for `UserBlocked`.
 
 ### OAuth grants (scopes) — OAuth 1.0a and OAuth 2.0
 
@@ -140,18 +140,26 @@ Both OAuth 1.0a and OAuth 2.0 consumers choose from the same set of applicable g
 
 ---
 
-## v0.5 — Page management & moderation (planned)
+## v0.5.0 — Page management & moderation (shipped, current)
 
-- ⬜ `delete_page`, `undelete_page`
-- ⬜ `move_page` (with redirect option), `rename`
-- ⬜ `protect_page`, `unprotect_page`
-- ⬜ `patrol_page`, `purge_page`
-- ⬜ User info: groups, rights, contributions, block/unblock
-- ⬜ Watchlist management (watch/unwatch, list)
+Goal: let bots clean up and moderate a wiki, not just read and edit.
+
+- ✅ **Delete / undelete** — `delete_page(title, reason) -> str` (POST `action=delete`, CSRF token) and `undelete_page(title, reason) -> str` (POST `action=undelete`); both return the title reported by the API (falling back to the passed title) and fail `ApiError { code: "no-delete-result" | "no-undelete-result" }` when the response lacks the result object.
+- ✅ **Move / rename** — `move_page(title, new_title, reason, redirect) -> str` (POST `action=move`; sends `noredirect=1` only when `redirect` is false; returns the destination title) and `rename(title, new_title, reason) -> str` (move leaving no redirect).
+- ✅ **Protect / unprotect** — `protect_page(title, reason, spec: ProtectSpec) -> str` with `ProtectSpec { protections, expiry }` (e.g. `"edit=sysop|move=sysop"`, `"infinite"`), and `unprotect_page(title, reason) -> str` (empty protections, infinite expiry).
+- ✅ **Patrol / purge** — `patrol_page(revid) -> bool` (POST `action=patrol` with a patrol token) and `purge_page(title) -> bool` (GET `action=purge`, no token).
+- ✅ **User details / groups** — `UserDetails { name, id, groups, rights, editcount, blocked }` + `UserDetails.new()`; `user_details(name) -> UserDetails` (`list=users&usprop=groups|rights|editcount|blockinfo`; missing/empty users fails `ApiError { code: "no-user" }`); `user_groups(name) -> Vec<str>`. (User contributions remain in `user_contribs` from v0.3.)
+- ✅ **Block / unblock** — `block_user(user, reason, expiry, anon_only) -> bool` (POST `action=block`, CSRF token, `anononly=1` only when `anon_only` is true) and `unblock_user(user, reason) -> bool` (POST `action=unblock`).
+- ✅ **Watchlist management** — `watch_page(title) -> bool` (POST `action=watch`, watch token), `unwatch_page(title) -> bool` (`action=watch`, `unwatch=1`), and `watchlist(limit) -> Vec<Page>` (`list=watchlist`, continuation via `next_params`, limit-capped, `limit == 0` makes no request).
+- ✅ **Models** — `UserDetails` (derives `std.Json`, `std.Eq`, has `.new()`) and `ProtectSpec` (derives `std.Eq`, struct literal).
+- ✅ **Docs** — README and SKILL document the v0.5 actions plus a "Building on wikibot.blood" section (wrappers, own package on top, custom `Wiki` layers, higher-level models; `namespace` is not a dependency alias). Version bumped to `0.5.0` in both `package.blood` files; dependency tag examples use `v0.5.0`. `DEFAULT_USER_AGENT` stays `wikibot.blood/0.4.0` for now.
+- ✅ **Tests** — `page_actions_tests.blood` (`Wiki.PageActionFake`, `Wiki.PageActionMoveCheckFake`), `users_tests.blood` (`Wiki.UsersFake`, `Wiki.UsersStaleTokenFake`), `watchlist_tests.blood` (`Wiki.WatchFake`); full suite 161 picked / 161 pass under `blood test --engine vm`.
+
+**Acceptance:** page actions, user administration and watchlist management work through `Wiki.Live` and fakes, with continuation and token handling covered by tests. ✅
 
 ---
 
-## v0.6 — Wikitext toolkit (planned)
+## v0.6 — Wikitext toolkit (planned next)
 
 - ⬜ Parse wikitext into `Link`, `Template`, `Category`, `Section`, `Parameter`
 - ⬜ Section extraction/replacement
@@ -205,5 +213,6 @@ Both OAuth 1.0a and OAuth 2.0 consumers choose from the same set of applicable g
 ## Constraints / notes
 
 - Blood is pre-alpha (0.0.28): expect syntax churn; pin `toolchain` in `package.blood`.
-- Windows native tests need Clang + MSVC; VM is the fallback (all 126 tests pass under `blood test --engine vm`; the earlier two `page_content` failures were a malformed fake fixture and were fixed).
+- Windows native tests need Clang + MSVC; VM is the fallback (all 161 tests pass under `blood test --engine vm`; the earlier two `page_content` failures were a malformed fake fixture and were fixed).
+- Building on the library: Blood has no `import`/`use`; consumers declare the `Dep` + grants, provide a `Wiki` layer, and prefix every library item with `wikibot.blood.`. Wrappers, own packages on top, custom `Wiki` layers and model wrappers are documented in README and SKILL ("Building on wikibot.blood").
 - Focus on the library; do not copy pywikibot's `scripts/` bot layer — offer examples instead.

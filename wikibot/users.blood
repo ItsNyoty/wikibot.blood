@@ -1,0 +1,155 @@
+namespace wikibot.blood
+
+// User administration helpers over `Wiki.request`: lookup of other users'
+// details (`list=users`), plus blocking and unblocking (`action=block` /
+// `action=unblock`). The current user is served by `auth.blood`'s `user_info`.
+
+/// Details about another user on the wiki.
+@derive(std.Json, std.Eq)
+pub struct UserDetails {
+    pub name: str,
+    pub id: u64,
+    pub groups: Vec<str>,
+    pub rights: Vec<str>,
+    pub editcount: u64,
+    pub blocked: bool,
+}
+
+/// Creates a placeholder `UserDetails`.
+pub fn UserDetails.new() -> UserDetails {
+    UserDetails {
+        name: "",
+        id: 0,
+        groups: [],
+        rights: [],
+        editcount: 0,
+        blocked: false,
+    }
+}
+
+/// Decode targets for `list=users&usprop=groups|rights|editcount|blockinfo`.
+@derive(std.Json, std.Eq)
+struct UsersDetailsResponse {
+    pub query: Option<UsersDetailsQuery>,
+}
+
+@derive(std.Json, std.Eq)
+struct UsersDetailsQuery {
+    pub users: Option<Vec<UsersDetailsUser>>,
+}
+
+@derive(std.Json, std.Eq)
+struct UsersDetailsUser {
+    pub name: Option<str>,
+    pub id: Option<u64>,
+    pub groups: Option<Vec<str>>,
+    pub rights: Option<Vec<str>>,
+    pub editcount: Option<u64>,
+    pub blockid: Option<u64>,
+    pub blockedby: Option<str>,
+    pub missing: Option<bool>,
+    pub invalid: Option<bool>,
+}
+
+/// Decode targets for `action=block`.
+@derive(std.Json, std.Eq)
+struct UsersBlockResponse {
+    pub block: Option<UsersBlockData>,
+}
+
+@derive(std.Json, std.Eq)
+struct UsersBlockData {
+    pub user: Option<str>,
+    pub reason: Option<str>,
+}
+
+/// Decode targets for `action=unblock`.
+@derive(std.Json, std.Eq)
+struct UsersUnblockResponse {
+    pub unblock: Option<UsersUnblockData>,
+}
+
+@derive(std.Json, std.Eq)
+struct UsersUnblockData {
+    pub user: Option<str>,
+    pub reason: Option<str>,
+}
+
+/// Fetches details about user `name` (`list=users`).
+/// Anonymous/missing users come back with `id == 0`, empty groups/rights and a
+/// zero edit count; a blocked user has `blocked == true`.
+pub fn user_details(name: str) -> UserDetails needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("query", [
+        ("list", "users"),
+        ("ususers", name.clone()),
+        ("usprop", "groups|rights|editcount|blockinfo"),
+    ]) ?
+    let parsed: UsersDetailsResponse = decode_body<UsersDetailsResponse>(resp.body) ?
+    let .Some(query) = parsed.query else {
+        fail WikiError.ApiError { code: "no-user", info: "response has no user" }
+    }
+    let .Some(users) = query.users else {
+        fail WikiError.ApiError { code: "no-user", info: "response has no user" }
+    }
+    if users.len() == 0 {
+        fail WikiError.ApiError { code: "no-user", info: "response has no user" }
+    }
+    let user = match users.get_cloned(0) {
+        .Some(u) => u,
+        .None => fail WikiError.ApiError { code: "no-user", info: "response has no user" },
+    }
+    let blockedby_present = match user.blockedby {
+        .Some(_) => true,
+        .None => false,
+    }
+    UserDetails {
+        name: user.name ?? name.clone(),
+        id: user.id ?? 0,
+        groups: user.groups ?? [],
+        rights: user.rights ?? [],
+        editcount: user.editcount ?? 0,
+        blocked: (user.blockid ?? 0) > 0 || blockedby_present,
+    }
+}
+
+/// Blocks `user` with `reason` and `expiry` (`action=block`).
+/// When `anon_only` is true, sends `anononly=1` so only anonymous edits from
+/// that IP are blocked. Returns true on success.
+pub fn block_user(user: str, reason: str, expiry: str, anon_only: bool) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+    let token = edit_token() ?
+    let params: Vec<(str, str)> = [
+        ("user", user.clone()),
+        ("reason", reason.clone()),
+        ("expiry", expiry.clone()),
+        ("token", token.token),
+    ]
+    if anon_only { params.push(("anononly", "1")) }
+    let resp = Wiki.request_post("block", params) ?
+    let parsed: UsersBlockResponse = decode_body<UsersBlockResponse>(resp.body) ?
+    let .Some(_) = parsed.block else {
+        fail WikiError.ApiError { code: "no-block", info: "response has no block object" }
+    }
+    true
+}
+
+/// Unblocks `user` with `reason` (`action=unblock`).
+/// Returns true on success.
+pub fn unblock_user(user: str, reason: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+    let token = edit_token() ?
+    let resp = Wiki.request_post("unblock", [
+        ("user", user.clone()),
+        ("reason", reason.clone()),
+        ("token", token.token),
+    ]) ?
+    let parsed: UsersUnblockResponse = decode_body<UsersUnblockResponse>(resp.body) ?
+    let .Some(_) = parsed.unblock else {
+        fail WikiError.ApiError { code: "no-unblock", info: "response has no unblock object" }
+    }
+    true
+}
+
+/// Returns the group names of user `name` (convenience wrapper over `user_details`).
+pub fn user_groups(name: str) -> Vec<str> needs { Wiki } fails { WikiError, std.json.Bad } {
+    let details = user_details(name) ?
+    details.groups
+}

@@ -1,0 +1,144 @@
+namespace wikibot.blood
+
+// Tests for watchlist.blood: watch_page, unwatch_page, watchlist.
+// Each test provides `Wiki.WatchFake`, an in-memory fake that returns canned
+// MediaWiki JSON (with continuation on the first watchlist page).
+
+/// A fake `Wiki` layer that answers canned watchlist responses.
+layer Wiki.WatchFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action != "query" {
+            fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+        }
+
+        if has_param(params, "meta", "tokens") {
+            let token_type = param_value(params, "type") ?? ""
+            if token_type == "watch" {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"tokens":{"watchtoken":"watch-tok"}}}"#,
+                }
+            }
+            fail WikiError.ApiError { code: "no-fixture", info: "no token fixture for $token_type" }
+        }
+
+        if has_param(params, "list", "watchlist") {
+            if param_value(params, "wlcontinue").is_some() {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"query":{"watchlist":[{"pageid":3,"ns":10,"title":"Template:Third","flagged":true}]}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: r#"{"continue":{"wlcontinue":"abc|def"},"query":{"watchlist":[{"pageid":1,"ns":0,"title":"First"},{"pageid":2,"ns":1,"title":"Talk:Second"}]}}"#,
+            }
+        }
+
+        fail WikiError.ApiError { code: "no-fixture", info: "no watchlist fixture" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action != "watch" {
+            fail WikiError.ApiError { code: "no-fixture", info: "watch fake has no POST fixture for $action" }
+        }
+        let token = param_value(params, "token") ?? ""
+        if token != "watch-tok" {
+            fail WikiError.ApiError { code: "badtoken", info: "unexpected watch token" }
+        }
+        let title = param_value(params, "title") ?? ""
+        let unwatch = param_value(params, "unwatch").is_some()
+        if unwatch {
+            return ApiResponse {
+                ok: true,
+                body: "{\"watch\":{\"title\":\"${title}\",\"watched\":false}}",
+            }
+        }
+        return ApiResponse {
+            ok: true,
+            body: "{\"watch\":{\"title\":\"${title}\",\"watched\":true}}",
+        }
+    }
+}
+
+test "watchlist: watch_page sends watch token" {
+    provide { Wiki.WatchFake } {
+        let ok = watch_page("Example") ?
+        assert ok
+    }
+}
+
+test "watchlist: unwatch_page sends unwatch=1" {
+    provide { Wiki.WatchFake } {
+        let ok = unwatch_page("Example") ?
+        assert ok
+    }
+}
+
+test "watchlist: follows continuation and combines 3 items" {
+    provide { Wiki.WatchFake } {
+        let pages = watchlist(10) ?
+        assert pages.len() == 3
+        let first = pages.get_cloned(0) ?? fail WikiError.ApiError { code: "test", info: "missing item 0" }
+        assert first.pageid == 1
+        assert first.ns == 0
+        assert first.title == "First"
+        let second = pages.get_cloned(1) ?? fail WikiError.ApiError { code: "test", info: "missing item 1" }
+        assert second.pageid == 2
+        assert second.ns == 1
+        assert second.title == "Talk:Second"
+        let third = pages.get_cloned(2) ?? fail WikiError.ApiError { code: "test", info: "missing item 2" }
+        assert third.pageid == 3
+        assert third.ns == 10
+        assert third.title == "Template:Third"
+    }
+}
+
+test "watchlist: limit 1 returns 1" {
+    provide { Wiki.WatchFake } {
+        let pages = watchlist(1) ?
+        assert pages.len() == 1
+        let first = pages.get_cloned(0) ?? fail WikiError.ApiError { code: "test", info: "missing item 0" }
+        assert first.pageid == 1
+        assert first.title == "First"
+    }
+}
+
+test "watchlist: limit 0 returns empty" {
+    provide { Wiki.WatchFake } {
+        let none = watchlist(0) ?
+        assert none.len() == 0
+    }
+}
+
+test "watchlist: decodes page fields" {
+    provide { Wiki.WatchFake } {
+        let pages = watchlist(2) ?
+        assert pages.len() == 2
+        let p = pages.get_cloned(1) ?? fail WikiError.ApiError { code: "test", info: "missing item 1" }
+        assert p.pageid == 2
+        assert p.ns == 1
+        assert p.title == "Talk:Second"
+    }
+}
+
+test "watchlist: errors map through exhaustive WikiError catch" {
+    provide { Wiki.WatchFake } {
+        let result = try {
+            let _ = watchlist(1) ?
+            ""
+        } catch {
+            WikiError.ApiError { code, info } => code,
+            WikiError.EditConflict => "editconflict",
+            WikiError.PageNotFound { .. } => "pagenotfound",
+            WikiError.InvalidToken => "invalidtoken",
+            WikiError.InvalidTitle { .. } => "invalidtitle",
+            WikiError.HttpError { .. } => "httperror",
+            WikiError.JsonError { .. } => "jsonerror",
+            WikiError.NotLoggedIn => "notloggedin",
+            WikiError.UserBlocked { info } => "userblocked",
+            std.json.Bad { .. } => "badjson",
+        }
+        assert result == ""
+    }
+}

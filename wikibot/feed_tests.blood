@@ -13,9 +13,15 @@ layer Wiki.FeedFake: Wiki {
 
         if has_param(params, "list", "recentchanges") {
             if has_param(params, "rctype", "new") {
+                // Anonymous callers lack patrol rights: live MediaWiki rejects
+                // `rcprop=...|patrolled` with `permissiondenied`.
+                let rcprop = param_value(params, "rcprop") ?? ""
+                if rcprop.contains("patrolled") {
+                    fail WikiError.ApiError { code: "permissiondenied", info: "rcprop=patrolled requires patrol rights" }
+                }
                 return ApiResponse {
                     ok: true,
-                    body: r#"{"query":{"recentchanges":[{"rcid":501,"revid":901,"old_revid":0,"ns":0,"title":"Fresh Page","pageid":77,"user":"Creator","timestamp":"2026-01-02T03:04:05Z","comment":"new page","size":321}]}}"#,
+                    body: r#"{"batchcomplete":true,"query":{"recentchanges":[{"type":"new","rcid":501,"revid":901,"old_revid":0,"ns":0,"title":"Fresh Page","pageid":77,"user":"Creator","timestamp":"2026-01-02T03:04:05Z","comment":"new page","size":321,"tags":[]}]}}"#,
                 }
             }
             if param_value(params, "rccontinue").is_some() {
@@ -34,12 +40,12 @@ layer Wiki.FeedFake: Wiki {
             if param_value(params, "lecontinue").is_some() {
                 return ApiResponse {
                     ok: true,
-                    body: r#"{"query":{"logevents":[{"logid":202,"ns":0,"title":"Page B","pageid":12,"type":"delete","action":"delete","user":"Bob","timestamp":"2026-01-01T00:01:00Z","comment":"spam"}]}}"#,
+                    body: r#"{"batchcomplete":true,"query":{"logevents":[{"logid":202,"ns":0,"title":"Page B","pageid":12,"logpage":12,"revid":0,"params":{"userid":77441},"type":"delete","action":"delete","user":"Bob","temp":false,"timestamp":"2026-01-01T00:01:00Z","comment":"spam","tags":["visualeditor"]},{"logid":203,"ns":-1,"title":"Special:Log/block","pageid":0,"logpage":0,"params":{},"type":"delete","action":"event","user":"Carol","timestamp":"2026-01-01T00:02:00Z","comment":"","tags":[]},{"logid":204,"params":{},"type":"delete","action":"event","user":"Suppressed","userhidden":true,"actionhidden":true,"timestamp":"2026-01-01T00:03:00Z","comment":"suppressed","tags":[]}]}}"#,
                 }
             }
             return ApiResponse {
                 ok: true,
-                body: r#"{"continue":{"lecontinue":"20260101000000|201","continue":"||"},"query":{"logevents":[{"logid":201,"ns":2,"title":"User:Alice","pageid":11,"type":"move","action":"move","user":"Alice","timestamp":"2026-01-01T00:00:00Z","comment":"moved"}]}}"#,
+                body: r#"{"batchcomplete":true,"continue":{"lecontinue":"20260101000000|201","continue":"-||"},"query":{"logevents":[{"logid":201,"ns":2,"title":"User:Alice","pageid":11,"logpage":11,"revid":792779,"params":{},"type":"move","action":"move","user":"Alice","temp":true,"timestamp":"2026-01-01T00:00:00Z","comment":"moved","tags":[]}]}}"#,
             }
         }
 
@@ -135,7 +141,7 @@ test "feed: new_pages with zero limit makes no request" {
 test "feed: log_events decodes type and action and follows continuation" {
     provide { Wiki.FeedFake } {
         let events = log_events(10) ?
-        assert events.len() == 2
+        assert events.len() == 4
         let first = events.get_cloned(0) ?? fail WikiError.ApiError { code: "test", info: "missing event 0" }
         assert first.logid == 201
         assert first.ns == 2
@@ -151,6 +157,23 @@ test "feed: log_events decodes type and action and follows continuation" {
         assert second.logtype == "delete"
         assert second.logaction == "delete"
         assert second.title == "Page B"
+        // Real logevents can target negative namespaces (-1 = Special) for
+        // suppressed `delete/event` entries; ns must decode as a signed int.
+        let third = events.get_cloned(2) ?? fail WikiError.ApiError { code: "test", info: "missing event 2" }
+        assert third.logid == 203
+        assert third.ns == -1
+        assert third.title == "Special:Log/block"
+        assert third.logtype == "delete"
+        assert third.logaction == "event"
+        assert third.user == "Carol"
+        // Hidden fields may be omitted entirely; Option defaults fill in.
+        let fourth = events.get_cloned(3) ?? fail WikiError.ApiError { code: "test", info: "missing event 3" }
+        assert fourth.logid == 204
+        assert fourth.ns == 0
+        assert fourth.title == ""
+        assert fourth.pageid == 0
+        assert fourth.logaction == "event"
+        assert fourth.comment == "suppressed"
     }
 }
 

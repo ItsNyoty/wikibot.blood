@@ -1,0 +1,195 @@
+namespace wikibot.blood
+
+// Page actions: delete, undelete, move, protect, patrol and purge.
+// Edit-like actions POST with a CSRF (or patrol) token; purge is a GET.
+
+/// `action=delete` envelope.
+@derive(std.Json, std.Eq)
+pub struct PageActionDeleteEnvelope {
+    pub delete: Option<PageActionDeleteData>,
+}
+
+/// The `delete` object inside a delete response.
+@derive(std.Json, std.Eq)
+pub struct PageActionDeleteData {
+    pub title: Option<str>,
+    pub reason: Option<str>,
+    pub logid: Option<u64>,
+}
+
+/// `action=undelete` envelope.
+@derive(std.Json, std.Eq)
+pub struct PageActionUndeleteEnvelope {
+    pub undelete: Option<PageActionUndeleteData>,
+}
+
+/// The `undelete` object inside an undelete response.
+@derive(std.Json, std.Eq)
+pub struct PageActionUndeleteData {
+    pub title: Option<str>,
+}
+
+/// `action=move` envelope.
+@derive(std.Json, std.Eq)
+pub struct PageActionMoveEnvelope {
+    pub r#move: Option<PageActionMoveData>,
+}
+
+/// The `move` object inside a move response.
+@derive(std.Json, std.Eq)
+pub struct PageActionMoveData {
+    pub from: Option<str>,
+    pub to: Option<str>,
+}
+
+/// `action=protect` envelope.
+@derive(std.Json, std.Eq)
+pub struct PageActionProtectEnvelope {
+    pub protect: Option<PageActionProtectData>,
+}
+
+/// The `protect` object inside a protect response.
+@derive(std.Json, std.Eq)
+pub struct PageActionProtectData {
+    pub title: Option<str>,
+}
+
+/// `action=patrol` envelope.
+@derive(std.Json, std.Eq)
+pub struct PageActionPatrolEnvelope {
+    pub patrol: Option<PageActionPatrolData>,
+}
+
+/// The `patrol` object inside a patrol response.
+@derive(std.Json, std.Eq)
+pub struct PageActionPatrolData {
+    pub title: Option<str>,
+}
+
+/// `action=purge` envelope.
+@derive(std.Json, std.Eq)
+pub struct PageActionPurgeEnvelope {
+    pub purge: Option<Vec<PageActionPurgeItem>>,
+}
+
+/// One entry in a purge response.
+@derive(std.Json, std.Eq)
+pub struct PageActionPurgeItem {
+    pub title: Option<str>,
+}
+
+/// Deletes a page (`action=delete`) with a CSRF token.
+/// Returns the title reported by the API (falling back to `title`).
+pub fn delete_page(title: str, reason: str) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+    let token = edit_token() ?
+    let resp = Wiki.request_post("delete", [
+        ("title", title.clone()),
+        ("reason", reason.clone()),
+        ("token", token.token),
+    ]) ?
+    let parsed: PageActionDeleteEnvelope = decode_body<PageActionDeleteEnvelope>(resp.body) ?
+    let .Some(data) = parsed.delete else {
+        fail WikiError.ApiError { code: "no-delete-result", info: "response has no delete object" }
+    }
+    data.title ?? title.clone()
+}
+
+/// Undeletes a page (`action=undelete`) with a CSRF token.
+/// Returns the title reported by the API (falling back to `title`).
+pub fn undelete_page(title: str, reason: str) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+    let token = edit_token() ?
+    let resp = Wiki.request_post("undelete", [
+        ("title", title.clone()),
+        ("reason", reason.clone()),
+        ("token", token.token),
+    ]) ?
+    let parsed: PageActionUndeleteEnvelope = decode_body<PageActionUndeleteEnvelope>(resp.body) ?
+    let .Some(data) = parsed.undelete else {
+        fail WikiError.ApiError { code: "no-undelete-result", info: "response has no undelete object" }
+    }
+    data.title ?? title.clone()
+}
+
+/// Moves a page (`action=move`) with a CSRF token.
+/// Unless `redirect` is true, sends `noredirect=1` to suppress the redirect.
+/// Returns the destination title reported by the API (falling back to `new_title`).
+pub fn move_page(title: str, new_title: str, reason: str, redirect: bool) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+    let token = edit_token() ?
+    let params: Vec<(str, str)> = [
+        ("from", title.clone()),
+        ("to", new_title.clone()),
+        ("reason", reason.clone()),
+        ("token", token.token),
+    ]
+    if !redirect {
+        params.push(("noredirect", "1"))
+    }
+    let resp = Wiki.request_post("move", params) ?
+    let parsed: PageActionMoveEnvelope = decode_body<PageActionMoveEnvelope>(resp.body) ?
+    let .Some(data) = parsed.r#move else {
+        fail WikiError.ApiError { code: "no-move-result", info: "response has no move object" }
+    }
+    data.to ?? new_title.clone()
+}
+
+/// Renames a page: a move that leaves no redirect behind.
+pub fn rename(title: str, new_title: str, reason: str) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+    move_page(title, new_title, reason, false) ?
+}
+
+/// Protection settings for `protect_page`, e.g.
+/// `ProtectSpec { protections: "edit=sysop|move=sysop", expiry: "infinite" }`.
+@derive(std.Eq)
+pub struct ProtectSpec {
+    pub protections: str,
+    pub expiry: str,
+}
+
+/// Protects a page (`action=protect`) with the given protection spec and expiry.
+/// Returns the title reported by the API (falling back to `title`).
+pub fn protect_page(title: str, reason: str, spec: ProtectSpec) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+    let token = edit_token() ?
+    let resp = Wiki.request_post("protect", [
+        ("title", title.clone()),
+        ("protections", spec.protections.clone()),
+        ("expiry", spec.expiry.clone()),
+        ("reason", reason.clone()),
+        ("token", token.token),
+    ]) ?
+    let parsed: PageActionProtectEnvelope = decode_body<PageActionProtectEnvelope>(resp.body) ?
+    let .Some(data) = parsed.protect else {
+        fail WikiError.ApiError { code: "no-protect-result", info: "response has no protect object" }
+    }
+    data.title ?? title.clone()
+}
+
+/// Removes all protections from a page (empty protection list, infinite expiry).
+pub fn unprotect_page(title: str, reason: str) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+    protect_page(title, reason, ProtectSpec { protections: "", expiry: "infinite" }) ?
+}
+
+/// Patrols a revision (`action=patrol`) with a patrol token.
+pub fn patrol_page(revid: u64) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+    let token = patrol_token() ?
+    let resp = Wiki.request_post("patrol", [
+        ("revid", "${revid}"),
+        ("token", token.token),
+    ]) ?
+    let parsed: PageActionPatrolEnvelope = decode_body<PageActionPatrolEnvelope>(resp.body) ?
+    let .Some(_) = parsed.patrol else {
+        fail WikiError.ApiError { code: "no-patrol-result", info: "response has no patrol object" }
+    }
+    true
+}
+
+/// Purges a page's cache (`action=purge`, a GET with no token).
+pub fn purge_page(title: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+    let resp = Wiki.request("purge", [
+        ("titles", title.clone()),
+    ]) ?
+    let parsed: PageActionPurgeEnvelope = decode_body<PageActionPurgeEnvelope>(resp.body) ?
+    let .Some(_) = parsed.purge else {
+        fail WikiError.ApiError { code: "no-purge-result", info: "response has no purge list" }
+    }
+    true
+}

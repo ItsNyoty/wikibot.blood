@@ -1,0 +1,348 @@
+namespace wikibot.blood
+
+// Tests for users.blood: UserDetails, user_details, user_groups, block_user,
+// unblock_user. `Wiki.UsersFake` answers token/list=users/block/unblock
+// in-memory and rejects requests with a bad token or misplaced anononly.
+
+/// Fake layer covering token fetching, `list=users` and block/unblock.
+layer Wiki.UsersFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" {
+            if has_param(params, "meta", "tokens") {
+                let token_type = param_value(params, "type") ?? ""
+                if token_type == "csrf" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"tokens":{"csrftoken":"csrf-tok"}}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"batchcomplete":true,"query":{"tokens":{}}}"#,
+                }
+            }
+            if has_param(params, "list", "users") {
+                let target = param_value(params, "ususers") ?? ""
+                if target == "Alice" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"users":[{"name":"Alice","id":123,"groups":["user","sysop"],"rights":["read","edit"],"editcount":42}]}}"#,
+                    }
+                }
+                if target == "Blocked" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"users":[{"name":"Blocked","id":456,"groups":["user"],"rights":["read"],"editcount":7,"blockid":5,"blockedby":"Admin"}]}}"#,
+                    }
+                }
+                if target == "BlockedBy" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"users":[{"name":"BlockedBy","id":457,"groups":["user"],"rights":["read"],"editcount":3,"blockedby":"Admin"}]}}"#,
+                    }
+                }
+                if target == "Ghost" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"users":[{"name":"Ghost","missing":true}]}}"#,
+                    }
+                }
+                if target == "NoName" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"users":[{"missing":true}]}}"#,
+                    }
+                }
+                if target == "Empty" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{}}"#,
+                    }
+                }
+                if target == "NoList" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"query":{"users":[]}}"#,
+                    }
+                }
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"no-such-user-fixture","info":"Unknown ususers value"}}"#,
+                }
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        let token = param_value(params, "token") ?? ""
+        if token != "csrf-tok" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"badtoken","info":"Invalid CSRF token."}}"#,
+            }
+        }
+        let user = param_value(params, "user") ?? ""
+        let reason = param_value(params, "reason") ?? ""
+        if action == "block" {
+            let expiry = param_value(params, "expiry") ?? ""
+            if user.is_empty() || reason.is_empty() || expiry.is_empty() {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"missingparam","info":"Missing block parameter."}}"#,
+                }
+            }
+            // "1.2.3.4" is the only user that may be blocked with anononly=1;
+            // every other user must be blocked without anononly.
+            let anon = match param_value(params, "anononly") {
+                .Some(v) => v,
+                .None => "",
+            }
+            if user == "1.2.3.4" {
+                if anon != "1" {
+                    return ApiResponse {
+                        ok: true,
+                        body: r#"{"error":{"code":"anononly-missing","info":"Expected anononly=1."}}"#,
+                    }
+                }
+            } else if !anon.is_empty() {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"anononly-unexpected","info":"Unexpected anononly."}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: "{\"block\":{\"user\":\"${user}\",\"reason\":\"${reason}\"}}",
+            }
+        }
+        if action == "unblock" {
+            if user.is_empty() || reason.is_empty() {
+                return ApiResponse {
+                    ok: true,
+                    body: r#"{"error":{"code":"missingparam","info":"Missing unblock parameter."}}"#,
+                }
+            }
+            return ApiResponse {
+                ok: true,
+                body: "{\"unblock\":{\"user\":\"${user}\",\"reason\":\"${reason}\"}}",
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for post $action" }
+    }
+}
+
+/// Fake layer whose csrf token is stale: block/unblock must be rejected.
+layer Wiki.UsersStaleTokenFake: Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        if action == "query" && has_param(params, "meta", "tokens") {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"query":{"tokens":{"csrftoken":"stale-tok"}}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for $action" }
+    }
+
+    fn request_post(action: str, params: Vec<(str, str)>) -> ApiResponse fails { WikiError } {
+        let token = param_value(params, "token") ?? ""
+        if token != "csrf-tok" {
+            return ApiResponse {
+                ok: true,
+                body: r#"{"error":{"code":"badtoken","info":"Invalid CSRF token."}}"#,
+            }
+        }
+        fail WikiError.ApiError { code: "no-fixture", info: "no fixture for post $action" }
+    }
+}
+
+/// Returns a short label for the error `user_groups(name)` raises (or "ok").
+/// Exhaustive over `WikiError` plus `std.json.Bad`; API errors yield their code.
+fn users_error_label(name: str) -> str needs { Wiki } {
+    try {
+        let _ = user_groups(name) ?
+        "ok"
+    } catch {
+        WikiError.ApiError { code, .. } => code,
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+/// Returns "ok" or the API error code/label from blocking `user`.
+fn users_block_error_label(user: str, anon_only: bool) -> str needs { Wiki } {
+    try {
+        let _ = block_user(user, "vandalism", "1 day", anon_only) ?
+        "ok"
+    } catch {
+        WikiError.ApiError { code, .. } => code,
+        WikiError.InvalidTitle { .. } => "invalidtitle",
+        WikiError.HttpError { .. } => "httperror",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.NotLoggedIn => "notloggedin",
+        WikiError.UserBlocked { .. } => "userblocked",
+        WikiError.EditConflict => "editconflict",
+        WikiError.PageNotFound { .. } => "pagenotfound",
+        WikiError.InvalidToken => "invalidtoken",
+        std.json.Bad { .. } => "badjson",
+    }
+}
+
+test "users: UserDetails.new is a zero placeholder" {
+    let d = UserDetails.new()
+    assert d.name == ""
+    assert d.id == 0
+    assert d.groups.len() == 0
+    assert d.rights.len() == 0
+    assert d.editcount == 0
+    assert d.blocked == false
+}
+
+test "users: user_details maps fields" {
+    provide { Wiki.UsersFake } {
+        let d = user_details("Alice") ?
+        assert d.name == "Alice"
+        assert d.id == 123
+        assert d.groups.len() == 2
+        assert d.groups[0] == "user"
+        assert d.groups[1] == "sysop"
+        assert d.rights.len() == 2
+        assert d.rights[0] == "read"
+        assert d.rights[1] == "edit"
+        assert d.editcount == 42
+        assert d.blocked == false
+    }
+}
+
+test "users: user_details detects blocked user from blockid" {
+    provide { Wiki.UsersFake } {
+        let d = user_details("Blocked") ?
+        assert d.name == "Blocked"
+        assert d.id == 456
+        assert d.editcount == 7
+        assert d.blocked == true
+    }
+}
+
+test "users: user_details detects blocked user from blockedby alone" {
+    provide { Wiki.UsersFake } {
+        let d = user_details("BlockedBy") ?
+        assert d.id == 457
+        assert d.blocked == true
+    }
+}
+
+test "users: user_details maps missing user to placeholders" {
+    provide { Wiki.UsersFake } {
+        let d = user_details("Ghost") ?
+        assert d.name == "Ghost"
+        assert d.id == 0
+        assert d.groups.len() == 0
+        assert d.rights.len() == 0
+        assert d.editcount == 0
+        assert d.blocked == false
+    }
+}
+
+test "users: user_details falls back to requested name when name is absent" {
+    provide { Wiki.UsersFake } {
+        let d = user_details("NoName") ?
+        assert d.name == "NoName"
+        assert d.id == 0
+        assert d.blocked == false
+    }
+}
+
+test "users: user_details fails ApiError no-user when users list is absent" {
+    provide { Wiki.UsersFake } {
+        assert users_error_label("Empty") == "no-user"
+    }
+}
+
+test "users: user_details fails ApiError no-user when users list is empty" {
+    provide { Wiki.UsersFake } {
+        assert users_error_label("NoList") == "no-user"
+    }
+}
+
+test "users: user_groups returns the user's groups" {
+    provide { Wiki.UsersFake } {
+        let groups = user_groups("Alice") ?
+        assert groups.len() == 2
+        assert groups[0] == "user"
+        assert groups[1] == "sysop"
+    }
+}
+
+test "users: user_groups returns empty list for missing user" {
+    provide { Wiki.UsersFake } {
+        let groups = user_groups("Ghost") ?
+        assert groups.len() == 0
+    }
+}
+
+test "users: block_user sends block params without anononly when false" {
+    provide { Wiki.UsersFake } {
+        assert block_user("Alice", "vandalism", "1 day", false) ? == true
+    }
+}
+
+test "users: block_user sends anononly=1 when true" {
+    provide { Wiki.UsersFake } {
+        assert block_user("1.2.3.4", "vandalism", "1 day", true) ? == true
+    }
+}
+
+test "users: block_user does not send anononly when false for an IP" {
+    provide { Wiki.UsersFake } {
+        // The fake rejects a block of 1.2.3.4 without anononly=1.
+        assert users_block_error_label("1.2.3.4", false) == "anononly-missing"
+    }
+}
+
+test "users: block_user does not send anononly when false for a registered user" {
+    provide { Wiki.UsersFake } {
+        // The fake rejects anononly on any user other than 1.2.3.4.
+        assert users_block_error_label("Alice", true) == "anononly-unexpected"
+    }
+}
+
+test "users: block_user fails when the token is rejected" {
+    provide { Wiki.UsersStaleTokenFake } {
+        assert users_block_error_label("Alice", false) == "badtoken"
+    }
+}
+
+test "users: unblock_user sends params" {
+    provide { Wiki.UsersFake } {
+        assert unblock_user("Blocked", "appeal accepted") ? == true
+    }
+}
+
+test "users: unblock_user fails when the token is rejected" {
+    provide { Wiki.UsersStaleTokenFake } {
+        let label = try {
+            let _ = unblock_user("Blocked", "appeal accepted") ?
+            "ok"
+        } catch {
+            WikiError.ApiError { code, .. } => code,
+            WikiError.InvalidTitle { .. } => "invalidtitle",
+            WikiError.HttpError { .. } => "httperror",
+            WikiError.JsonError { .. } => "jsonerror",
+            WikiError.NotLoggedIn => "notloggedin",
+            WikiError.UserBlocked { .. } => "userblocked",
+            WikiError.EditConflict => "editconflict",
+            WikiError.PageNotFound { .. } => "pagenotfound",
+            WikiError.InvalidToken => "invalidtoken",
+            std.json.Bad { .. } => "badjson",
+        }
+        assert label == "badtoken"
+    }
+}

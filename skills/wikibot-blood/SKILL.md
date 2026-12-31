@@ -1,6 +1,6 @@
 ---
 name: wikibot-blood
-description: Build, change, test or debug a MediaWiki bot with wikibot.blood, the pywikibot-alike client framework for the Blood language. Use when a task touches `wikibot.page_content`, `wikibot.edit_page_with`, `wikibot.EditOptions`, `wikibot.page_info`, `wikibot.page_revisions`, `wikibot.diff_revisions`, `wikibot.search`, `wikibot.allpages`, `wikibot.recent_changes`, `wikibot.category_members`, `wikibot.Wiki`, `wikibot.WikiError`, `wikibot.Wiki.Fake`, `wikibot.UserInfo`, `wikibot.login_2fa`, `wikibot.new_cookie_jar`, `wikibot.token`, `wikibot.oauth1_header` or `wikibot.oauth2_header`.
+description: Build, change, test or debug a MediaWiki bot with wikibot.blood, the pywikibot-alike client framework for the Blood language. Use when a task touches `wikibot.page_content`, `wikibot.edit_page_with`, `wikibot.EditOptions`, `wikibot.page_info`, `wikibot.page_revisions`, `wikibot.diff_revisions`, `wikibot.search`, `wikibot.allpages`, `wikibot.recent_changes`, `wikibot.category_members`, `wikibot.delete_page`, `wikibot.move_page`, `wikibot.protect_page`, `wikibot.patrol_page`, `wikibot.purge_page`, `wikibot.user_details`, `wikibot.block_user`, `wikibot.watchlist`, `wikibot.Wiki`, `wikibot.WikiError`, `wikibot.Wiki.Fake`, `wikibot.UserInfo`, `wikibot.UserDetails`, `wikibot.ProtectSpec`, `wikibot.login_2fa`, `wikibot.new_cookie_jar`, `wikibot.token`, `wikibot.oauth1_header` or `wikibot.oauth2_header`.
 ---
 
 # wikibot.blood
@@ -17,7 +17,7 @@ blood test --engine vm                     # runs without a real wiki (native en
 blood lint                                 # style and naming
 ```
 
-Tests provide `Wiki.TestFake` / `wikibot.blood.Wiki.Fake` (an in-memory fake that returns canned MediaWiki JSON), so no network and no account are needed; the v0.3 list tests use their own fakes (`Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake`, `Wiki.GraphFake`), and the v0.4 tests add `Wiki.TokensFake` / `Wiki.TokensAnonFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthNoUserinfoFake` / `Wiki.AuthEmptyQueryFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), the pure `oauth_tests.blood`, and `service_tests.blood` (the default `Wiki.Fake` fixtures). Production provides `Wiki.Live` (real HTTP to the wiki API, environment-configured) or `Wiki.LiveAt` (explicit config, no env reads). At v0.4, `blood test --engine vm` picks 126 tests: all 126 pass.
+Tests provide `Wiki.TestFake` / `wikibot.blood.Wiki.Fake` (an in-memory fake that returns canned MediaWiki JSON), so no network and no account are needed; the v0.3 list tests use their own fakes (`Wiki.QueryFake`, `Wiki.PropsFake`, `Wiki.FeedFake`, `Wiki.GraphFake`), and the v0.4 tests add `Wiki.TokensFake` / `Wiki.TokensAnonFake` (`tokens_tests.blood`), `Wiki.AuthUserFake` / `Wiki.AuthAnonFake` / `Wiki.AuthBlockedFake` / `Wiki.AuthNoUserinfoFake` / `Wiki.AuthEmptyQueryFake` / `Wiki.AuthLoginFake` (`auth_tests.blood`), the pure `oauth_tests.blood`, and `service_tests.blood` (the default `Wiki.Fake` fixtures). The v0.5 tests add `Wiki.PageActionFake` / `Wiki.PageActionMoveCheckFake` (`page_actions_tests.blood`), `Wiki.UsersFake` / `Wiki.UsersStaleTokenFake` (`users_tests.blood`) and `Wiki.WatchFake` (`watchlist_tests.blood`). Production provides `Wiki.Live` (real HTTP to the wiki API, environment-configured) or `Wiki.LiveAt` (explicit config, no env reads). At v0.5, `blood test --engine vm` picks 161 tests: all 161 pass.
 
 ## A new bot
 
@@ -30,7 +30,7 @@ Package {
     deps: [
         Dep {
             name: "wikibot.blood"
-            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.4.0", path: "wikibot" }
+            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v0.5.0", path: "wikibot" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
@@ -47,6 +47,57 @@ Package {
 Keep `toolchain`: another Blood may refuse this version of the library. Point the client at another wiki with the `WIKI_API_BASE` environment variable (defaults to English Wikipedia). `Wiki.Live` sends `User-Agent: wikibot.blood/0.4.0 (https://github.com/ItsNyoty/wikibot.blood)`; override it with `WIKI_USER_AGENT` (name, version and contact, as Wikimedia's User-Agent policy asks). `Wiki.Live` treats exported-but-empty `WIKI_API_BASE`, `WIKI_USER_AGENT` and `WIKI_ACCESS_TOKEN` as unset, so `WIKI_ACCESS_TOKEN=` does not break requests. For explicit configuration without env reads, provide `wikibot.blood.Wiki.LiveAt(api_base, user_agent, bearer: Option<str>)` — it needs only `http.Client` (no `std.sys.Env`) and sends `Authorization: Bearer <bearer>` when `bearer` is `.Some(token)`.
 
 Blood has no imports, so in your own package every library item is prefixed with the package name: `wikibot.blood.page_content(...)`, `wikibot.blood.EditOptions.new()`, `wikibot.blood.Wiki.Live` / `wikibot.blood.Wiki.LiveAt` / `wikibot.blood.Wiki.Fake`, `wikibot.blood.WikiError`. The examples below already use that form Prose sometimes uses the short name (`Wiki.Live`, `WikiError`) for readability; in code always write the `wikibot.blood.` prefix.
+
+## Building on wikibot.blood
+
+Blood has no `import` or `use` statements. "Importing" the framework means: declare the `Dep` on `wikibot.blood` in `package.blood` (plus the matching `grants`), provide a `Wiki` layer (`wikibot.blood.Wiki.Live` in production, `wikibot.blood.Wiki.Fake` in tests, or your own), and write the package namespace `wikibot.blood.` in front of every item. `namespace` only organizes your own items — it is **not** an alias for a dependency; `namespace wikibot.blood` in your own file does not expose the library's names.
+
+**1. Thin wrapper functions in your own namespace** — short, task-shaped names that keep `needs { wikibot.blood.Wiki }` and forward the same errors:
+
+```rust
+namespace mybot.wiki
+
+pub fn read(title: str) -> str needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad } {
+    let c = wikibot.blood.page_content(title) ?
+    c.text
+}
+```
+
+Callers write `mybot.wiki.read("Main Page")` and still provide a `Wiki` layer.
+
+**2. Your own package on top** — make `mybot.wiki` a package depending on `wikibot.blood` that exposes higher-level helpers. Consumers depend on your package and call `mybot.wiki.*`; if they also want raw access they add a direct `Dep` on `wikibot.blood` (dependencies are not re-exported).
+
+**3. Substituting behavior** — implement your own layer `layer MyCachedWiki: wikibot.blood.Wiki { ... }` (caching, logging, rate limiting, or a canned fake) and `provide { MyCachedWiki }`; or use the shipped `wikibot.blood.Wiki.Live`, `wikibot.blood.Wiki.LiveAt(api_base, user_agent, bearer)` and `wikibot.blood.Wiki.Fake`:
+
+```rust
+layer MyCachedWiki: wikibot.blood.Wiki {
+    fn request(action: str, params: Vec<(str, str)>) -> wikibot.blood.ApiResponse fails { wikibot.blood.WikiError } {
+        // cache/log/fake GET responses
+    }
+    fn request_post(action: str, params: Vec<(str, str)>) -> wikibot.blood.ApiResponse fails { wikibot.blood.WikiError } {
+        // cache/log/fake POST responses
+    }
+}
+
+provide { MyCachedWiki } {
+    let content = mybot.wiki.read("Main Page") ?
+}
+```
+
+**4. Higher-level models** — `Page` is a plain data model; wrap it in your own struct + methods that call library functions:
+
+```rust
+namespace mybot.wiki
+
+pub struct Article {
+    pub page: wikibot.blood.Page,
+}
+
+pub fn Article.text(a: Article) -> str needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad } {
+    let c = wikibot.blood.page_content(a.page.title) ?
+    c.text
+}
+```
 
 ## Read, create and edit
 
@@ -96,6 +147,14 @@ pub fn main() -> u8 {
 | OAuth 2.0 bearer header / env token | `wikibot.blood.oauth2_header(token)` → `"Bearer <token>"`; set `WIKI_ACCESS_TOKEN` for `Wiki.Live`, or provide `wikibot.blood.Wiki.LiveAt(api_base, user_agent, .Some(token))` |
 | Build an OAuth 1.0a `Authorization` header | `wikibot.blood.oauth1_header(method, url, params, credentials, nonce, timestamp)` → `str` |
 | Inspect a site | `wikibot.blood.site_info()` → `wikibot.blood.SiteInfo` |
+| Delete / undelete a page | `wikibot.blood.delete_page(title, reason)`, `wikibot.blood.undelete_page(title, reason)` → `str` (title) |
+| Move / rename a page | `wikibot.blood.move_page(title, new_title, reason, redirect)`, `wikibot.blood.rename(title, new_title, reason)` → `str` |
+| Protect / unprotect a page | `wikibot.blood.protect_page(title, reason, spec)`, `wikibot.blood.unprotect_page(title, reason)` → `str` |
+| Patrol a revision / purge a page | `wikibot.blood.patrol_page(revid)`, `wikibot.blood.purge_page(title)` → `bool` |
+| Look up another user's details / groups | `wikibot.blood.user_details(name)` → `wikibot.blood.UserDetails`, `wikibot.blood.user_groups(name)` → `Vec<str>` |
+| Block / unblock a user | `wikibot.blood.block_user(user, reason, expiry, anon_only)`, `wikibot.blood.unblock_user(user, reason)` → `bool` |
+| Watch / unwatch a page | `wikibot.blood.watch_page(title)`, `wikibot.blood.unwatch_page(title)` → `bool` |
+| List watched pages | `wikibot.blood.watchlist(limit)` → `Vec<Page>` |
 
 ## Edit options
 
@@ -161,6 +220,82 @@ let used = wikibot.blood.image_usage("File:Example.png", 10) ?     // Vec<Page>
 - **`page_info_many(titles)`:** batches 50 titles per request joined with `|`; missing/invalid titles come back with `exists: false`.
 - **Pure helpers:** `intersect_pages(a, b)` (in `a` order, deduped), `union_pages(a, b)` (deduped by title, first-seen order), `filter_pages(pages, keep)` where `keep: fn(Page) -> bool`. No `Wiki` needed.
 - **Paging helpers** (`paging.blood`) for custom list queries: `continue_params(body) -> Option<Vec<(str, str)>>`, `next_params(base, body) -> Option<Vec<(str, str)>>`, `clone_params(params)`. Handles string and numeric continuation values (`sroffset`/`psoffset`) via `std.json.Value`.
+
+## Page management & moderation (v0.5)
+
+v0.5 adds page actions, user administration and watchlist management. Every function below declares `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`. Edit-like actions fetch a CSRF token (`edit_token()`) themselves; `patrol_page` uses the patrol token and `watch_page` / `unwatch_page` use the watch token.
+
+### Page actions (`page_actions.blood`)
+
+| You want to... | Write | Returns |
+|---|---|---|
+| Delete a page | `wikibot.blood.delete_page(title, reason)` | `str` (response title, falling back to `title`) |
+| Undelete a page | `wikibot.blood.undelete_page(title, reason)` | `str` (response title, falling back to `title`) |
+| Move a page | `wikibot.blood.move_page(title, new_title, reason, redirect)` | `str` (destination title, falling back to `new_title`) |
+| Rename (move, no redirect) | `wikibot.blood.rename(title, new_title, reason)` | `str` |
+| Protect a page | `wikibot.blood.protect_page(title, reason, spec)` | `str` |
+| Unprotect a page | `wikibot.blood.unprotect_page(title, reason)` | `str` |
+| Patrol a revision | `wikibot.blood.patrol_page(revid)` | `bool` |
+| Purge a page | `wikibot.blood.purge_page(title)` | `bool` |
+
+- `delete_page(title, reason)` — POST `action=delete` with a CSRF token; returns the title reported by the API (falling back to `title`). Missing `delete` object → `WikiError.ApiError { code: "no-delete-result", .. }`.
+- `undelete_page(title, reason)` — POST `action=undelete` with a CSRF token; returns the title. Missing `undelete` object → `ApiError { code: "no-undelete-result", .. }`.
+- `move_page(title, new_title, reason, redirect)` — POST `action=move` (`from`, `to`, `reason`, CSRF token); sends `noredirect=1` when `redirect` is `false`. Returns the destination title. Missing `move` object → `ApiError { code: "no-move-result", .. }`.
+- `rename(title, new_title, reason)` — `move_page(title, new_title, reason, false)`, i.e. a move leaving no redirect.
+- `protect_page(title, reason, spec)` — POST `action=protect` (`title`, `protections`, `expiry`, `reason`, CSRF token). `spec` is `wikibot.blood.ProtectSpec { protections, expiry }`, e.g. `ProtectSpec { protections: "edit=sysop|move=sysop", expiry: "infinite" }`. Missing `protect` object → `ApiError { code: "no-protect-result", .. }`.
+- `unprotect_page(title, reason)` — `protect_page` with empty protections and infinite expiry (`ProtectSpec { protections: "", expiry: "infinite" }`).
+- `patrol_page(revid)` — POST `action=patrol` (`revid`, patrol token from `patrol_token()`); returns `true`. Missing `patrol` object → `ApiError { code: "no-patrol-result", .. }`.
+- `purge_page(title)` — GET `action=purge` (`titles=<title>`, no token); returns `true`. Missing `purge` list → `ApiError { code: "no-purge-result", .. }`.
+
+```rust
+let deleted = wikibot.blood.delete_page("Sandbox", "cleanup") ?
+let moved = wikibot.blood.move_page("Draft", "Article", "promote", true) ?
+let renamed = wikibot.blood.rename("Old name", "New name", "rename") ?
+let protected = wikibot.blood.protect_page("Main Page", "vandalism", wikibot.blood.ProtectSpec { protections: "edit=sysop|move=sysop", expiry: "infinite" }) ?
+let unprotected = wikibot.blood.unprotect_page("Main Page", "no longer needed") ?
+let patrolled = wikibot.blood.patrol_page(12345) ?
+let purged = wikibot.blood.purge_page("Main Page") ?
+```
+
+### Users (`users.blood`)
+
+| You want to... | Write | Returns |
+|---|---|---|
+| Details about another user | `wikibot.blood.user_details(name)` | `wikibot.blood.UserDetails` |
+| A user's groups | `wikibot.blood.user_groups(name)` | `Vec<str>` |
+| Block a user | `wikibot.blood.block_user(user, reason, expiry, anon_only)` | `bool` |
+| Unblock a user | `wikibot.blood.unblock_user(user, reason)` | `bool` |
+
+- `user_details(name)` — `list=users&usprop=groups|rights|editcount|blockinfo` → `UserDetails { name, id, groups, rights, editcount, blocked }`; `blocked` is true when `blockid > 0` or `blockedby` is present. A missing/empty `query.users` (no `query`, no `users`, or empty list) fails `WikiError.ApiError { code: "no-user", info: "response has no user" }`.
+- `user_groups(name)` — convenience wrapper returning `user_details(name).groups`.
+- `block_user(user, reason, expiry, anon_only)` — POST `action=block` (`user`, `reason`, `expiry`, CSRF token); adds `anononly=1` only when `anon_only` is `true`. Returns `true`. Missing `block` object → `ApiError { code: "no-block", .. }`.
+- `unblock_user(user, reason)` — POST `action=unblock` (`user`, `reason`, CSRF token); returns `true`. Missing `unblock` object → `ApiError { code: "no-unblock", .. }`.
+
+```rust
+let details = wikibot.blood.user_details("Alice") ?
+// details.name, details.id, details.groups, details.rights, details.editcount, details.blocked
+let groups = wikibot.blood.user_groups("Alice") ?
+let blocked = wikibot.blood.block_user("192.0.2.1", "vandalism", "24 hours", true) ?
+let unblocked = wikibot.blood.unblock_user("192.0.2.1", "appeal accepted") ?
+```
+
+### Watchlist (`watchlist.blood`)
+
+| You want to... | Write | Returns |
+|---|---|---|
+| Watch a page | `wikibot.blood.watch_page(title)` | `bool` |
+| Unwatch a page | `wikibot.blood.unwatch_page(title)` | `bool` |
+| List watched pages | `wikibot.blood.watchlist(limit)` | `Vec<Page>` |
+
+- `watch_page(title)` — POST `action=watch` (`title`, watch token from `watch_token()`); returns `true`.
+- `unwatch_page(title)` — POST `action=watch` (`title`, `unwatch=1`, watch token); returns `true`.
+- `watchlist(limit)` — `list=watchlist` (`wlprop=ids|title|flags`, 500 per request), follows continuation via `next_params`, returns at most `limit` `Page` values, caps at 200 rounds, and returns an empty `Vec` with **no request** when `limit == 0`.
+
+```rust
+let watched = wikibot.blood.watch_page("Main Page") ?
+let unwatched = wikibot.blood.unwatch_page("Main Page") ?
+let pages = wikibot.blood.watchlist(50) ?
+```
 
 ## Logging in
 
@@ -320,6 +455,8 @@ match wikibot.blood.page_content("No such page xyzzy") {
 | `wikibot.blood.SiteInfo` | `sitename`, `server`, `wikiid`, `generator` |
 | `wikibot.blood.EditToken` | `token` (any token kind returned by `token(kind)` / `edit_token()` / `login_token()` / wrappers) |
 | `wikibot.blood.UserInfo` | `id: u64`, `name: str`, `anon: bool`, `groups: Vec<str>`, `blocked: bool` (from `meta=userinfo&uiprop=blockinfo\|groups`; has `UserInfo.new()`) |
+| `wikibot.blood.UserDetails` | `name: str`, `id: u64`, `groups: Vec<str>`, `rights: Vec<str>`, `editcount: u64`, `blocked: bool` (from `list=users`; has `UserDetails.new()`) |
+| `wikibot.blood.ProtectSpec` | `protections: str`, `expiry: str` (struct literal, e.g. `ProtectSpec { protections: "edit=sysop\|move=sysop", expiry: "infinite" }`) |
 | `wikibot.blood.OAuth1Credentials` | `consumer_key`, `consumer_secret`, `access_token`, `access_token_secret` (struct literal, no `.new()`) |
 | `wikibot.blood.EditOptions` | `summary`, `minor`, `bot`, `watch: Option<bool>`, `section`, `sectiontitle`, `baserevid`, `content_model` |
 | `wikibot.blood.EditOutcome` | `pageid`, `title`, `oldrevid`, `newrevid`, `result` (`Success` or `NoChange`; `nochange: true` maps to `NoChange` with `newrevid == 0`) |
@@ -335,7 +472,7 @@ match wikibot.blood.page_content("No such page xyzzy") {
 | `wikibot.blood.LogEvent` | `logid`, `ns`, `title`, `pageid`, `logtype`, `logaction`, `user`, `timestamp`, `comment` |
 | `wikibot.blood.Contribution` | `revid`, `parentid`, `user`, `timestamp`, `comment`, `ns`, `title`, `pageid`, `size` |
 
-Models derive `@derive(std.Json, std.Eq)`, so you can decode API responses yourself with `std.json.decode`. Every model has an `.new()` placeholder constructor (`EditOptions.new()`, `PageInfo.new()`, `UserInfo.new()`, ...), except `OAuth1Credentials`, which is a plain `@derive(std.Eq)` struct built as a literal. `Page` is a plain data model only; the action functions take page titles as strings.
+Models derive `@derive(std.Json, std.Eq)`, so you can decode API responses yourself with `std.json.decode`. Every model has an `.new()` placeholder constructor (`EditOptions.new()`, `PageInfo.new()`, `UserInfo.new()`, `UserDetails.new()`, ...), except `OAuth1Credentials` and `ProtectSpec`, which are plain `@derive(std.Eq)` structs built as literals. `Page` is a plain data model only; the action functions take page titles as strings.
 
 High-level actions are title-string functions. Lower-level decode targets such as `ApiPage`, `ApiCompare`, `CompareData` and `EditResult` are public too, as are `api_error_of`, `ApiErrorObject` and `ApiErrorEnvelope` if you need to inspect a raw response body yourself.
 
@@ -368,7 +505,7 @@ test "page_content reads wikitext" {
 }
 ```
 
-`Wiki.Fake` fixtures: `meta=userinfo` returns the anonymous default (`id: 0`, `name: "127.0.0.1"`, `anon: true`, `groups: ["*"]`); tokens are `login` → `test-login-token`, `csrf` → `test-csrf-token`, `patrol` → `test-patrol-token`, `watch` → `test-watch-token`, `rollback` → `test-rollback-token`; unknown token types return an empty token map (so `token(kind)` fails with `InvalidToken`); `request_post("login", ...)` answers PASS / FAIL / UI based on `lgname` for the existing login fixtures; `edit` returns a success outcome. For custom fixtures (errors, `badtoken`, edit conflicts, missing `userinfo`, `clientlogin` statuses) define your own layer as shown in `service_tests.blood`, `tokens_tests.blood` and `auth_tests.blood`. All 126 tests pass under `blood test --engine vm`; `page_content` also works there now (the earlier two VM failures were a malformed fake fixture and were fixed).
+`Wiki.Fake` fixtures: `meta=userinfo` returns the anonymous default (`id: 0`, `name: "127.0.0.1"`, `anon: true`, `groups: ["*"]`); tokens are `login` → `test-login-token`, `csrf` → `test-csrf-token`, `patrol` → `test-patrol-token`, `watch` → `test-watch-token`, `rollback` → `test-rollback-token`; unknown token types return an empty token map (so `token(kind)` fails with `InvalidToken`); `request_post("login", ...)` answers PASS / FAIL / UI based on `lgname` for the existing login fixtures; `edit` returns a success outcome. For custom fixtures (errors, `badtoken`, edit conflicts, missing `userinfo`, `clientlogin` statuses, moderation actions) define your own layer as shown in `service_tests.blood`, `tokens_tests.blood`, `auth_tests.blood`, `page_actions_tests.blood` (`Wiki.PageActionFake`, `Wiki.PageActionMoveCheckFake`), `users_tests.blood` (`Wiki.UsersFake`, `Wiki.UsersStaleTokenFake`) and `watchlist_tests.blood` (`Wiki.WatchFake`). All 161 tests pass under `blood test --engine vm`; `page_content` also works there now (the earlier two VM failures were a malformed fake fixture and were fixed).
 
 ## What the compiler means
 
@@ -424,3 +561,5 @@ Note the API shape difference: pywikibot mutates a `Page` object (`page.text = .
 - Edits are form-encoded POSTs (`Wiki.request_post("edit", ...)`); `Wiki.request` is GET only. Use `request_post` in a custom fake layer for edits and login.
 - `page_revisions` returns revisions newest first and clamps `limit` to `1..=500`; to diff the latest change pass the previous revision's `revid` as `from_revid` and the newest as `to_revid`.
 - v0.3 list functions already follow `continue` for you: pass a `limit` and don't slice or loop. `limit == 0` makes no request; the loop stops after 200 rounds. `intersect_pages` / `union_pages` / `filter_pages` are pure (no `Wiki` needed). `page_info_many` takes a `Vec<str>` and batches 50 titles per request joined with `|`.
+- v0.5 moderation helpers are ordinary `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }` functions: `delete_page`, `undelete_page`, `move_page(title, new_title, reason, redirect)`, `rename`, `protect_page(title, reason, ProtectSpec { protections, expiry })`, `unprotect_page`, `patrol_page(revid)`, `purge_page(title)`, `user_details(name)`, `user_groups(name)`, `block_user(user, reason, expiry, anon_only)`, `unblock_user(user, reason)`, `watch_page(title)`, `unwatch_page(title)`, `watchlist(limit)`. `ProtectSpec` is built as a struct literal (no `.new()`); `UserDetails` has `UserDetails.new()`. `move_page` sends `noredirect=1` only when `redirect` is `false`; `block_user` sends `anononly=1` only when `anon_only` is `true`; `user_details` fails `ApiError { code: "no-user" }` when the response has no user. `watchlist(limit)` follows continuation and makes no request for `limit == 0`.
+- `namespace` only organizes your own items; it is not an alias for a dependency. To build on the library, wrap calls in your own functions/package, provide your own `Wiki` layer for caching/logging/fakes, or wrap `Page` in your own struct — always write the `wikibot.blood.` prefix for library items.
