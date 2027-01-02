@@ -237,9 +237,9 @@ Editing and creating pages needs an authenticated session. `login` runs the two-
 ```rust
 let result = wikibot.blood.login(.User { username: "MyName", password: "my-password" }) ?
 match result {
-    .LoggedIn { username } => std.sys.Stdio.eprintln("logged in as $username")?,
-    .Failed { reason, message } => std.sys.Stdio.eprintln("login failed: $reason — $message")?,
-    .NeedsInteraction { message, url } => std.sys.Stdio.eprintln("needs interaction: $message")?,
+    .LoggedIn { username } => std.sys.Stdio.eprintln("logged in as $username"),
+    .Failed { reason, message } => std.sys.Stdio.eprintln("login failed: $reason — $message"),
+    .NeedsInteraction { message, url } => std.sys.Stdio.eprintln("needs interaction: $message"),
 }
 ```
 
@@ -272,9 +272,9 @@ If the account has two-factor authentication enabled, `login` returns `.NeedsInt
 ```rust
 let result = wikibot.blood.login_2fa(.User { username: "MyName", password: "my-password" }, "123456") ?
 match result {
-    .LoggedIn { username } => std.sys.Stdio.eprintln("logged in as $username")?,
-    .Failed { reason, message } => std.sys.Stdio.eprintln("login failed: $reason — $message")?,
-    .NeedsInteraction { message, url } => std.sys.Stdio.eprintln("needs interaction: $message")?,
+    .LoggedIn { username } => std.sys.Stdio.eprintln("logged in as $username"),
+    .Failed { reason, message } => std.sys.Stdio.eprintln("login failed: $reason — $message"),
+    .NeedsInteraction { message, url } => std.sys.Stdio.eprintln("needs interaction: $message"),
 }
 ```
 
@@ -297,12 +297,12 @@ A response without a `clientlogin` object fails with `WikiError.ApiError { code:
 ```rust
 let me = wikibot.blood.user_info() ?
 // me.id, me.name, me.anon, me.groups, me.blocked
-if wikibot.blood.is_logged_in() {
-    std.sys.Stdio.eprintln("logged in as ${me.name}")?,
+if wikibot.blood.is_logged_in() ? {
+    std.sys.Stdio.eprintln("logged in as ${me.name}")
 }
 let user = wikibot.blood.require_login() ?   // fails wikibot.blood.WikiError.NotLoggedIn if anon or id == 0
 if user.blocked {
-    std.sys.Stdio.eprintln("account is blocked")?,
+    std.sys.Stdio.eprintln("account is blocked")
 }
 ```
 
@@ -512,7 +512,7 @@ let info = wikibot.blood.page_info("Blood") ?
 if info.exists {
     std.sys.Stdio.write_out(std.bytes.of_str("size: ${info.size} bytes, last rev ${info.lastrevid}\n")) ?
 } else {
-    std.sys.Stdio.eprintln("page does not exist")?
+    std.sys.Stdio.eprintln("page does not exist")
 }
 ```
 
@@ -528,7 +528,7 @@ let i: u64 = 0
 loop (i: u64 = i) {
     if i >= revisions.len() { break }
     match revisions.get_cloned(i) {
-        .Some(r) => std.sys.Stdio.eprintln("${r.revid} by ${r.user}: ${r.comment}")?,
+        .Some(r) => std.sys.Stdio.eprintln("${r.revid} by ${r.user}: ${r.comment}"),
         .None => (),
     }
     continue(i + 1)
@@ -577,8 +577,8 @@ Small examples:
 // Full-text search — each hit has title, ns, pageid, size, wordcount, timestamp, snippet.
 let hits = wikibot.blood.search("blood language", 5) ?
 match hits.get_cloned(0) {
-    .Some(hit) => std.sys.Stdio.eprintln("${hit.title}: ${hit.snippet}")?,
-    .None => std.sys.Stdio.eprintln("no results")?,
+    .Some(hit) => std.sys.Stdio.eprintln("${hit.title}: ${hit.snippet}"),
+    .None => std.sys.Stdio.eprintln("no results"),
 }
 
 // List main-namespace pages whose titles start with "Blood".
@@ -800,7 +800,7 @@ v0.7 adds file metadata, file history, file URLs, an upload-from-URL helper and 
 ```rust
 let info = wikibot.blood.file_info("File:Example.jpg") ?
 if info.exists {
-    std.sys.Stdio.eprintln("${info.title}: ${info.width}x${info.height} ${info.mime}, ${info.size} bytes")?,
+    std.sys.Stdio.eprintln("${info.title}: ${info.width}x${info.height} ${info.mime}, ${info.size} bytes")
 }
 let revs = wikibot.blood.file_history("File:Example.jpg", 5) ?
 let url = wikibot.blood.file_url("File:Example.jpg") ?
@@ -1022,8 +1022,8 @@ let capped = wikibot.blood.retry_delay_ms(100, 1000, 60000) // 60000
 // Decide whether to retry an HTTP response and how long to wait.
 if wikibot.blood.is_retryable_status(429) {
     match wikibot.blood.retry_after_seconds("5") {
-        .Some(secs) => std.sys.Stdio.eprintln("retry after ${secs}s")?,
-        .None => std.sys.Stdio.eprintln("no integer Retry-After; use backoff")?,
+        .Some(secs) => std.sys.Stdio.eprintln("retry after ${secs}s"),
+        .None => std.sys.Stdio.eprintln("no integer Retry-After; use backoff"),
     }
 }
 
@@ -1293,7 +1293,7 @@ provide { http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, st
     let rows = wikibot.blood.sparql_select("SELECT ?item WHERE { ?item wdt:P31 wd:Q5 } LIMIT 5") ?
     for row in rows {
         let item = row.lookup("item") ?? ""
-        std.sys.Stdio.eprintln(item)?
+        std.sys.Stdio.eprintln(item)
     }
 }
 ```
@@ -1314,12 +1314,12 @@ Every function that calls the API `fails { WikiError, std.json.Bad }`. Handle wh
 match wikibot.blood.page_content("No such page xyzzy") {
     .Ok(c) => std.sys.Stdio.write_out(std.bytes.of_str(c.text))?,
     .Err(e) => match e {
-        wikibot.blood.WikiError.PageNotFound { title } => std.sys.Stdio.eprintln("missing: $title")?,
-        wikibot.blood.WikiError.ApiError { code, info } => std.sys.Stdio.eprintln("api $code: $info")?,
-        wikibot.blood.WikiError.EditConflict => std.sys.Stdio.eprintln("the page changed; re-read it and try again")?,
-        wikibot.blood.WikiError.NotLoggedIn => std.sys.Stdio.eprintln("log in first")?,
-        wikibot.blood.WikiError.UserBlocked { info } => std.sys.Stdio.eprintln("blocked: $info")?,
-        e => std.sys.Stdio.eprintln("error: $e")?,
+        wikibot.blood.WikiError.PageNotFound { title } => std.sys.Stdio.eprintln("missing: $title"),
+        wikibot.blood.WikiError.ApiError { code, info } => std.sys.Stdio.eprintln("api $code: $info"),
+        wikibot.blood.WikiError.EditConflict => std.sys.Stdio.eprintln("the page changed; re-read it and try again"),
+        wikibot.blood.WikiError.NotLoggedIn => std.sys.Stdio.eprintln("log in first"),
+        wikibot.blood.WikiError.UserBlocked { info } => std.sys.Stdio.eprintln("blocked: $info"),
+        e => std.sys.Stdio.eprintln("error: $e"),
     },
 }
 ```

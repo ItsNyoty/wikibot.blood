@@ -634,8 +634,8 @@ let capped = wikibot.blood.retry_delay_ms(100, 1000, 60000)  // 60000
 
 if wikibot.blood.is_retryable_status(503) {
     match wikibot.blood.retry_after_seconds("5") {
-        .Some(secs) => std.sys.Stdio.eprintln("retry after ${secs}s")?,
-        .None => std.sys.Stdio.eprintln("no integer Retry-After; use backoff")?,
+        .Some(secs) => std.sys.Stdio.eprintln("retry after ${secs}s"),
+        .None => std.sys.Stdio.eprintln("no integer Retry-After; use backoff"),
     }
 }
 
@@ -957,7 +957,7 @@ provide { http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, st
     let rows = wikibot.blood.sparql_select("SELECT ?item WHERE { ?item wdt:P31 wd:Q5 } LIMIT 5") ?
     for row in rows {
         let item = row.lookup("item") ?? ""
-        std.sys.Stdio.eprintln(item)?
+        std.sys.Stdio.eprintln(item)
     }
 }
 ```
@@ -973,9 +973,9 @@ provide { http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, st
 ```rust
 let result = wikibot.blood.login(.User { username: "MyName", password: "my-password" }) ?
 match result {
-    .LoggedIn { username } => std.sys.Stdio.eprintln("logged in as $username")?,
-    .Failed { reason, message } => std.sys.Stdio.eprintln("failed: $reason — $message")?,
-    .NeedsInteraction { message, url } => std.sys.Stdio.eprintln("needs interaction: $message")?,
+    .LoggedIn { username } => std.sys.Stdio.eprintln("logged in as $username"),
+    .Failed { reason, message } => std.sys.Stdio.eprintln("failed: $reason — $message"),
+    .NeedsInteraction { message, url } => std.sys.Stdio.eprintln("needs interaction: $message"),
 }
 ```
 
@@ -1002,9 +1002,9 @@ If the account has 2FA, `login` returns `.NeedsInteraction`; finish with `login_
 ```rust
 let result = wikibot.blood.login_2fa(.User { username: "MyName", password: "my-password" }, "123456") ?
 match result {
-    .LoggedIn { username } => std.sys.Stdio.eprintln("logged in as $username")?,
-    .Failed { reason, message } => std.sys.Stdio.eprintln("failed: $reason — $message")?,
-    .NeedsInteraction { message, url } => std.sys.Stdio.eprintln("needs interaction: $message")?,
+    .LoggedIn { username } => std.sys.Stdio.eprintln("logged in as $username"),
+    .Failed { reason, message } => std.sys.Stdio.eprintln("failed: $reason — $message"),
+    .NeedsInteraction { message, url } => std.sys.Stdio.eprintln("needs interaction: $message"),
 }
 ```
 
@@ -1014,12 +1014,12 @@ match result {
 
 ```rust
 let me = wikibot.blood.user_info() ?          // meta=userinfo&uiprop=blockinfo|groups → UserInfo { id, name, anon, groups, blocked }
-if wikibot.blood.is_logged_in() ? {           // id > 0 && !anon
-    std.sys.Stdio.eprintln("logged in as ${me.name}")?,
+if wikibot.blood.is_logged_in() ? {         // id > 0 && !anon
+    std.sys.Stdio.eprintln("logged in as ${me.name}")
 }
 let user = wikibot.blood.require_login() ?    // fails wikibot.blood.WikiError.NotLoggedIn if anon or id == 0
 if user.blocked {                             // blockid > 0 or blockedby present
-    std.sys.Stdio.eprintln("account is blocked")?,
+    std.sys.Stdio.eprintln("account is blocked")
 }
 ```
 
@@ -1147,9 +1147,9 @@ Every action declares `needs { wikibot.blood.Wiki }` and `fails { WikiError, std
 match wikibot.blood.page_content("No such page xyzzy") {
     .Ok(c) => std.sys.Stdio.write_out(std.bytes.of_str(c.text))?,
     .Err(e) => match e {
-        wikibot.blood.WikiError.PageNotFound { title } => std.sys.Stdio.eprintln("missing: $title")?,
-        wikibot.blood.WikiError.ApiError { code, info } => std.sys.Stdio.eprintln("api $code: $info")?,
-        e => std.sys.Stdio.eprintln("error: $e")?,
+        wikibot.blood.WikiError.PageNotFound { title } => std.sys.Stdio.eprintln("missing: $title"),
+        wikibot.blood.WikiError.ApiError { code, info } => std.sys.Stdio.eprintln("api $code: $info"),
+        e => std.sys.Stdio.eprintln("error: $e"),
     },
 }
 ```
