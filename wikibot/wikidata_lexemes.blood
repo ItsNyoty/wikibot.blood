@@ -221,7 +221,7 @@ priv fn wdl_lexeme_from_raw(move raw: WdLexemeRaw, fallback_id: str) -> Lexeme {
 /// Fetches lexeme `id` (`wbgetentities&ids=<id>`) with its lemmas, forms and
 /// senses. Returns `None` when the entity is missing or absent from the
 /// response.
-pub fn wd_lexeme(id: str) -> Option<Lexeme> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_lexeme(id: str) -> Option<Lexeme> needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("wbgetentities", [
         ("ids", id.clone()),
     ]) ?
@@ -241,7 +241,7 @@ pub fn wd_lexeme(id: str) -> Option<Lexeme> needs { Wiki } fails { WikiError, st
 /// Fetches form `id` (`L...-F...`) directly (`wbgetentities&ids=<id>`) with
 /// its representations and grammatical features. Returns `None` when the
 /// entity is missing or absent from the response.
-pub fn wd_form(id: str) -> Option<Form> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_form(id: str) -> Option<Form> needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("wbgetentities", [
         ("ids", id.clone()),
     ]) ?
@@ -261,7 +261,7 @@ pub fn wd_form(id: str) -> Option<Form> needs { Wiki } fails { WikiError, std.js
 /// Fetches sense `id` (`L...-S...`) directly (`wbgetentities&ids=<id>`) with
 /// its glosses. Returns `None` when the entity is missing or absent from the
 /// response.
-pub fn wd_sense(id: str) -> Option<Sense> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_sense(id: str) -> Option<Sense> needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("wbgetentities", [
         ("ids", id.clone()),
     ]) ?
@@ -280,7 +280,7 @@ pub fn wd_sense(id: str) -> Option<Sense> needs { Wiki } fails { WikiError, std.
 
 /// Fetches the lemmas of lexeme `id`. Returns an empty Vec when the lexeme is
 /// missing.
-pub fn wd_lexeme_lemmas(id: str) -> Vec<Label> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_lexeme_lemmas(id: str) -> Vec<Label> needs { Wiki } fails { WikiError } {
     let maybe = wd_lexeme(id) ?
     match maybe {
         .Some(lex) => lex.lemmas,
@@ -290,7 +290,7 @@ pub fn wd_lexeme_lemmas(id: str) -> Vec<Label> needs { Wiki } fails { WikiError,
 
 /// Fetches the forms of lexeme `id`. Returns an empty Vec when the lexeme is
 /// missing.
-pub fn wd_lexeme_forms(id: str) -> Vec<Form> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_lexeme_forms(id: str) -> Vec<Form> needs { Wiki } fails { WikiError } {
     let maybe = wd_lexeme(id) ?
     match maybe {
         .Some(lex) => lex.forms,
@@ -300,7 +300,7 @@ pub fn wd_lexeme_forms(id: str) -> Vec<Form> needs { Wiki } fails { WikiError, s
 
 /// Fetches the senses of lexeme `id`. Returns an empty Vec when the lexeme is
 /// missing.
-pub fn wd_lexeme_senses(id: str) -> Vec<Sense> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_lexeme_senses(id: str) -> Vec<Sense> needs { Wiki } fails { WikiError } {
     let maybe = wd_lexeme(id) ?
     match maybe {
         .Some(lex) => lex.senses,

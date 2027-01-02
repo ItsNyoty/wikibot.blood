@@ -85,7 +85,7 @@ Blood has no imports: a dependency's public items are written with the package n
 namespace mywiki
 
 /// Fetch the wikitext of "Blood" and print it.
-pub fn main() -> u8 fails { wikibot.blood.WikiError, std.json.Bad, std.sys.IoError } {
+pub fn main() -> u8 fails { wikibot.blood.WikiError, std.sys.IoError } {
     provide { wikibot.blood.Wiki.Live, http.ClientFetch(http.ClientFetchConfig.default()), http.DnsLookup, std.sys.Host, tls.awslc.Live, tls.awslc.Sys } {
         let content = wikibot.blood.page_content("Blood") ?
         std.sys.Stdio.write_out(std.bytes.of_str(content.text)) ?
@@ -105,7 +105,7 @@ Package {
     deps: [
         Dep {
             name: "wikibot.blood"
-            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v1.0.0", path: "wikibot" }
+            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v1.1.0", path: "wikibot" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
@@ -135,7 +135,7 @@ blood run
 WIKI_API_BASE="https://commons.wikimedia.org/w/api.php" blood run
 ```
 
-`Wiki.Live` sends `User-Agent: wikibot.blood/1.0.0 (https://github.com/ItsNyoty/wikibot.blood)`. Wikimedia's User-Agent policy asks for a name, a version and a contact, so before editing on a real wiki set `WIKI_USER_AGENT` to identify your own bot:
+`Wiki.Live` sends `User-Agent: wikibot.blood/1.1.0 (https://github.com/ItsNyoty/wikibot.blood)`. Wikimedia's User-Agent policy asks for a name, a version and a contact, so before editing on a real wiki set `WIKI_USER_AGENT` to identify your own bot:
 
 ```sh
 WIKI_USER_AGENT="mybot/1.0 (https://example.org/mybot; me@example.org)" blood run
@@ -168,7 +168,7 @@ Give your bot short, task-shaped names. Your wrapper keeps `needs { wikibot.bloo
 ```rust
 namespace mybot.wiki
 
-pub fn read(title: str) -> str needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad } {
+pub fn read(title: str) -> str needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError } {
     let c = wikibot.blood.page_content(title) ?
     c.text
 }
@@ -212,7 +212,7 @@ pub struct Article {
     pub page: wikibot.blood.Page,
 }
 
-pub fn Article.text(a: Article) -> str needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad } {
+pub fn Article.text(a: Article) -> str needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError } {
     let c = wikibot.blood.page_content(a.page.title) ?
     c.text
 }
@@ -428,7 +428,7 @@ provide { std.sys.Host } {
 
 - `AutoRelogin` declares `needs { Wiki }` (the inner layer) and `fails { WikiError }`; it works with any inner `Wiki` layer, including `Wiki.Live`, `Wiki.LiveAt` or `Wiki.LiveConfig`.
 - Login cookies only persist if the HTTP client has a cookie jar (see [Session cookie jar](#session-cookie-jar)); without one the retry is typically unauthenticated again.
-- If logging in raises any error (including a malformed login response `std.json.Bad`, or a `WikiError` such as `ReadOnly`), `Wiki.AutoRelogin` returns the original error response unchanged; there is no `relogin-json` code.
+- If logging in raises any error (including a malformed login response `WikiError.JsonError`, or a `WikiError` such as `ReadOnly`), `Wiki.AutoRelogin` returns the original error response unchanged; there is no `relogin-json` code.
 - The pure helpers `wikibot.blood.needs_relogin_code(code)` and `wikibot.blood.relogin_auth_failure(body)` report whether a code or response body needs re-login; they accept exactly those three codes and reject `blocked`, `autoblocked`, `readonly`, `badtoken`, etc.
 
 ### Cross-wiki sessions and CentralAuth
@@ -548,7 +548,7 @@ std.sys.Stdio.write_out(std.bytes.of_str(html)) ?
 
 ## Queries and listings
 
-v0.3 adds helpers that find and enumerate content. Every list function returns a `Vec` (empty when nothing matches) and all of them take `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`, so they work with `Wiki.Live` and any fake layer.
+v0.3 adds helpers that find and enumerate content. Every list function returns a `Vec` (empty when nothing matches) and all of them take `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError }`, so they work with `Wiki.Live` and any fake layer.
 
 | You want to... | Write | Returns |
 |---|---|---|
@@ -630,7 +630,7 @@ If you build your own list query, `paging.blood` exposes the same continuation l
 
 ## Page management & moderation (v0.5)
 
-v0.5 adds page actions, user administration and watchlist management. Every function below declares `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`, so it works with `Wiki.Live`, `Wiki.LiveAt`, `Wiki.Fake` and your own layers. Edit-like actions fetch a CSRF token (`edit_token()`) themselves; `patrol_page` uses the patrol token and `watch_page` / `unwatch_page` use the watch token.
+v0.5 adds page actions, user administration and watchlist management. Every function below declares `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError }`, so it works with `Wiki.Live`, `Wiki.LiveAt`, `Wiki.Fake` and your own layers. Edit-like actions fetch a CSRF token (`edit_token()`) themselves; `patrol_page` uses the patrol token and `watch_page` / `unwatch_page` use the watch token.
 
 ### Page actions (`page_actions.blood`)
 
@@ -774,7 +774,7 @@ let diff = wikibot.blood.line_diff("a\nb\n", "a\nc\n")
 
 ## Files & Commons (v0.7)
 
-v0.7 adds file metadata, file history, file URLs, an upload-from-URL helper and file-usage listing in `files.blood`. The post-1.0 work adds multipart uploads, upload stash, chunked uploads and image rotation. Query/form helpers declare `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`; multipart helpers also declare `needs { wikibot.blood.Upload }`. Production provides `Wiki.Live`/`Wiki.LiveAt` and (for multipart) `Upload.Live`/`Upload.LiveAt`; tests provide `Wiki.Fake` or a custom fake and `Upload.Fake` or a custom upload fake. Pass the Commons file title (e.g. `"File:Example.jpg"`) to every helper.
+v0.7 adds file metadata, file history, file URLs, an upload-from-URL helper and file-usage listing in `files.blood`. The post-1.0 work adds multipart uploads, upload stash, chunked uploads and image rotation. Query/form helpers declare `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError }`; multipart helpers also declare `needs { wikibot.blood.Upload }`. Production provides `Wiki.Live`/`Wiki.LiveAt` and (for multipart) `Upload.Live`/`Upload.LiveAt`; tests provide `Wiki.Fake` or a custom fake and `Upload.Fake` or a custom upload fake. Pass the Commons file title (e.g. `"File:Example.jpg"`) to every helper.
 
 | You want to... | Write | Returns |
 |---|---|---|
@@ -854,7 +854,7 @@ provide {
 
 ## Wikidata (v0.8)
 
-v0.8 adds Wikidata entity term reads and label/description setters in `wikidata.blood`. The post-1.0 work adds `Item`/`Property` models, claims with qualifiers, references and ranks (`wikidata_claims.blood`), and Lexeme/Form/Sense models (`wikidata_lexemes.blood`). Every function declares `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError, std.json.Bad }`, so it works with `Wiki.Live`, `Wiki.LiveAt`, `Wiki.Fake` and your own layers. Point the layer at Wikidata with `Wiki.LiveAt("https://www.wikidata.org/w/api.php", ua, token)` or by setting `WIKI_API_BASE` to Wikidata's API URL. Writes fetch a CSRF token from `edit_token()` themselves.
+v0.8 adds Wikidata entity term reads and label/description setters in `wikidata.blood`. The post-1.0 work adds `Item`/`Property` models, claims with qualifiers, references and ranks (`wikidata_claims.blood`), and Lexeme/Form/Sense models (`wikidata_lexemes.blood`). Every function declares `needs { wikibot.blood.Wiki } fails { wikibot.blood.WikiError }`, so it works with `Wiki.Live`, `Wiki.LiveAt`, `Wiki.Fake` and your own layers. Point the layer at Wikidata with `Wiki.LiveAt("https://www.wikidata.org/w/api.php", ua, token)` or by setting `WIKI_API_BASE` to Wikidata's API URL. Writes fetch a CSRF token from `edit_token()` themselves.
 
 | You want to... | Write | Returns |
 |---|---|---|
@@ -1081,7 +1081,7 @@ Retries/backoff/`maxlag`/minimum-interval throttling are wired into `Wiki.Live` 
 | Field | Default | Meaning |
 |---|---|---|
 | `api_base` | `wikibot.blood.DEFAULT_API_BASE` (`https://en.wikipedia.org/w/api.php`) | MediaWiki API endpoint |
-| `user_agent` | `wikibot.blood.DEFAULT_USER_AGENT` (`wikibot.blood/1.0.0 (...)`) | `User-Agent` header |
+| `user_agent` | `wikibot.blood.DEFAULT_USER_AGENT` (`wikibot.blood/1.1.0 (...)`) | `User-Agent` header |
 | `access_token` | `None` | OAuth 2.0 bearer token (`.Some(token)` when set) |
 | `oauth1` | `None` | `Option<OAuth1Credentials>`; `.Some(...)` only when all four OAuth 1.0a values are non-empty |
 | `oauth1_incomplete` | `false` | `true` when some but not all four OAuth 1.0a values are set |
@@ -1148,7 +1148,7 @@ All recognized variables use the `WIKI_*` names exposed as `ENV_*` constants in 
 | Variable | Constant | Default | Notes |
 |---|---|---|---|
 | `WIKI_API_BASE` | `ENV_API_BASE` | `DEFAULT_API_BASE` (`https://en.wikipedia.org/w/api.php`) | API endpoint for `Wiki.Live` and `Upload.Live` |
-| `WIKI_USER_AGENT` | `ENV_USER_AGENT` | `DEFAULT_USER_AGENT` (`wikibot.blood/1.0.0 (https://github.com/ItsNyoty/wikibot.blood)`) | `User-Agent` header |
+| `WIKI_USER_AGENT` | `ENV_USER_AGENT` | `DEFAULT_USER_AGENT` (`wikibot.blood/1.1.0 (https://github.com/ItsNyoty/wikibot.blood)`) | `User-Agent` header |
 | `WIKI_ACCESS_TOKEN` | `ENV_ACCESS_TOKEN` | unset | OAuth 2.0 Bearer token; sent only when no complete OAuth 1.0a set is configured (and by `Upload.Live`, which is Bearer-only) |
 | `WIKI_OAUTH1_CONSUMER_KEY` | `ENV_OAUTH1_CONSUMER_KEY` | unset | OAuth 1.0a consumer key; all four `WIKI_OAUTH1_*` must be non-empty or none |
 | `WIKI_OAUTH1_CONSUMER_SECRET` | `ENV_OAUTH1_CONSUMER_SECRET` | unset | OAuth 1.0a consumer secret |
@@ -1162,6 +1162,15 @@ All recognized variables use the `WIKI_*` names exposed as `ENV_*` constants in 
 | `WIKI_LOG` | `ENV_LOG` | `"silent"` | `silent`, `error`, `info` or `debug`; unknown values become `silent`. Read by `config_from_env`/`Wiki.LiveConfig`; **ignored by `Wiki.Live`** |
 
 Partial `WIKI_OAUTH1_*` configuration (some but not all four non-empty) sets `oauth1_incomplete = true` in `WikiConfig` and makes `Wiki.Live`/`Wiki.LiveConfig` fail with `WikiError.ApiError { code: "bad-oauth1-config", .. }`.
+
+## v1.1: single-error model
+
+Version **1.1.0** makes `WikiError` the only failure type of the library (a breaking change for callers that matched `std.json.Bad`):
+
+- `decode_body` maps malformed or shape-mismatched JSON (`std.json.Bad`) to `WikiError.JsonError { message }`.
+- Every API helper now declares `fails { WikiError }` instead of `fails { WikiError, std.json.Bad }`.
+- `sparql_bindings` and `sparql_select` likewise fail `WikiError` (malformed SPARQL JSON is `WikiError.JsonError`).
+- A multi-error `try` is no longer needed: `try { wikibot.blood.page_content("Title") ? }` yields `Result<PageContent, WikiError>`, so the `match try { ... }` error-handling example below compiles and `catch` blocks only match `WikiError` variants.
 
 ## v1.0 polish
 
@@ -1280,10 +1289,10 @@ service Sparql default Sparql.Live {
 | Decode SPARQL JSON results | `wikibot.blood.sparql_bindings(json)` | `Vec<Map<str, str>>` |
 | Raw JSON body via the service | `wikibot.blood.Sparql.query(query)` | `str` (JSON) |
 
-- `sparql_select(query) -> Vec<Map<str, str>>` declares `needs { Sparql } fails { WikiError, std.json.Bad }`: it calls `Sparql.query(query)` and decodes the body with `sparql_bindings`.
-- `sparql_bindings(json) -> Vec<Map<str, str>>` declares `fails { std.json.Bad }` only. Each row maps variable names to that binding's `value` string; a binding without a string `value` maps to `""`. A response with no `results` or no `bindings` yields an empty `Vec`; malformed JSON fails `std.json.Bad`.
+- `sparql_select(query) -> Vec<Map<str, str>>` declares `needs { Sparql } fails { WikiError }`: it calls `Sparql.query(query)` and decodes the body with `sparql_bindings`.
+- `sparql_bindings(json) -> Vec<Map<str, str>>` declares `fails { WikiError }`. Each row maps variable names to that binding's `value` string; a binding without a string `value` maps to `""`. A response with no `results` or no `bindings` yields an empty `Vec`; malformed JSON fails `WikiError.JsonError`.
 - `wikibot.blood.SparqlResponse` (`results: Option<SparqlResults>`) and `wikibot.blood.SparqlResults` (`bindings: Option<Vec<Map<str, std.json.Value>>>`) are the public decode structs (`@derive(std.Json)`).
-- `layer Sparql.Live(move endpoint: str): Sparql needs { http.Client } fails { WikiError }` sends `GET ${endpoint}?query=<percent-encoded>&format=json` with `Accept: application/sparql-results+json` and `User-Agent: DEFAULT_USER_AGENT` (`wikibot.blood/1.0.0 (https://github.com/ItsNyoty/wikibot.blood)`). Non-2xx responses fail `WikiError.HttpError { status, body }`; request/transport errors fail `HttpError`; invalid headers fail `ApiError { code: "bad-header", .. }`.
+- `layer Sparql.Live(move endpoint: str): Sparql needs { http.Client } fails { WikiError }` sends `GET ${endpoint}?query=<percent-encoded>&format=json` with `Accept: application/sparql-results+json` and `User-Agent: DEFAULT_USER_AGENT` (`wikibot.blood/1.1.0 (https://github.com/ItsNyoty/wikibot.blood)`). Non-2xx responses fail `WikiError.HttpError { status, body }`; request/transport errors fail `HttpError`; invalid headers fail `ApiError { code: "bad-header", .. }`.
 - `layer Sparql.Fake` fails `WikiError.ApiError { code: "no-fixture", info: "no SPARQL fixture for $query" }`; in tests define your own `layer ... : Sparql` returning canned JSON (see `wikibot/sparql_tests.blood`).
 
 `Sparql.Live` needs `http.Client`, so provide the same live HTTP/TLS stack as the quick start: `http.ClientFetch(http.ClientFetchConfig.default())`, `http.DnsLookup`, `std.sys.Host`, `tls.awslc.Live` and `tls.awslc.Sys`:
@@ -1308,18 +1317,20 @@ The canonical API is a set of plain functions that take a **title string**: `pag
 
 ## Error handling
 
-Every function that calls the API `fails { WikiError, std.json.Bad }`. Handle what matters:
+Every function that calls the API `fails { WikiError }` (JSON decode failures are `WikiError.JsonError`). Handle what matters:
 
 ```rust
-match wikibot.blood.page_content("No such page xyzzy") {
+match try { wikibot.blood.page_content("No such page xyzzy") ? } {
     .Ok(c) => std.sys.Stdio.write_out(std.bytes.of_str(c.text))?,
     .Err(e) => match e {
         wikibot.blood.WikiError.PageNotFound { title } => std.sys.Stdio.eprintln("missing: $title"),
+        wikibot.blood.WikiError.InvalidTitle { title } => std.sys.Stdio.eprintln("invalid title: $title"),
         wikibot.blood.WikiError.ApiError { code, info } => std.sys.Stdio.eprintln("api $code: $info"),
+        wikibot.blood.WikiError.JsonError { message } => std.sys.Stdio.eprintln("bad JSON: $message"),
         wikibot.blood.WikiError.EditConflict => std.sys.Stdio.eprintln("the page changed; re-read it and try again"),
         wikibot.blood.WikiError.NotLoggedIn => std.sys.Stdio.eprintln("log in first"),
         wikibot.blood.WikiError.UserBlocked { info } => std.sys.Stdio.eprintln("blocked: $info"),
-        e => std.sys.Stdio.eprintln("error: $e"),
+        _ => std.sys.Stdio.eprintln("other error"),
     },
 }
 ```
@@ -1445,7 +1456,7 @@ The v0.3 list models derive `std.Json` and `std.Eq`; `PageInfo` and `EditOutcome
 | `InvalidTitle { title }` | The title is not valid for this wiki |
 | `ApiError { code, info }` | MediaWiki returned an API error that has no more specific variant |
 | `HttpError { status, body }` | The HTTP request itself failed (including non-2xx responses). `status: 0` is used for transport failures; response-read failures keep the response status; header construction failures map to `ApiError { code: "bad-header" }` instead |
-| `JsonError { message }` | Declared in `WikiError` but never produced by the library; invalid JSON from the API surfaces as `std.json.Bad` from `decode_body` |
+| `JsonError { message }` | The response could not be decoded as JSON (malformed JSON or shape mismatch). `decode_body` maps `std.json.Bad` here, so API calls fail with `WikiError` only |
 | `NotLoggedIn` | The action needs a logged-in account; also mapped from `notloggedin`, `assertuserfailed`, `assertbotfailed`, and returned by `wikibot.blood.require_login()` for an anonymous caller |
 | `UserBlocked { info }` | The account is blocked from editing (MediaWiki `blocked` or `autoblocked` error code; `info` is the error info text) |
 | `SpamblacklistError { info }` | The edit was rejected by the SpamBlacklist extension (MediaWiki `spamblacklist`; `info` is the error info text) |

@@ -113,7 +113,7 @@ pub struct PropsCoordEnvelope {
 
 /// Fetches page properties (`prop=pageprops`) as name/value pairs.
 /// Returns an empty Vec when the page is missing or has no page props.
-pub fn page_props(title: str) -> Vec<PageProp> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn page_props(title: str) -> Vec<PageProp> needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("query", [
         ("prop", "pageprops"),
         ("titles", title.clone()),
@@ -149,7 +149,7 @@ pub fn page_props(title: str) -> Vec<PageProp> needs { Wiki } fails { WikiError,
 }
 
 /// Lists interlanguage links (`prop=langlinks`), following `llcontinue`.
-pub fn langlinks(title: str) -> Vec<LangLink> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn langlinks(title: str) -> Vec<LangLink> needs { Wiki } fails { WikiError } {
     let base: Vec<(str, str)> = [
         ("prop", "langlinks"),
         ("titles", title.clone()),
@@ -198,7 +198,7 @@ pub fn langlinks(title: str) -> Vec<LangLink> needs { Wiki } fails { WikiError, 
 
 /// Lists external links (`prop=extlinks`), following `elcontinue`.
 /// Supports both formatversion=2 (`url`) and legacy (`*`) response keys.
-pub fn extlinks(title: str) -> Vec<ExtLink> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn extlinks(title: str) -> Vec<ExtLink> needs { Wiki } fails { WikiError } {
     let base: Vec<(str, str)> = [
         ("prop", "extlinks"),
         ("titles", title.clone()),
@@ -245,7 +245,7 @@ pub fn extlinks(title: str) -> Vec<ExtLink> needs { Wiki } fails { WikiError, st
 }
 
 /// Lists a page's coordinates (`prop=coordinates`), following `cocontinue`.
-pub fn coordinates(title: str) -> Vec<Coordinate> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn coordinates(title: str) -> Vec<Coordinate> needs { Wiki } fails { WikiError } {
     let base: Vec<(str, str)> = [
         ("prop", "coordinates"),
         ("titles", title.clone()),

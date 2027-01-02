@@ -136,7 +136,7 @@ layer Wiki.WikidataFake: Wiki {
 }
 
 /// Classifies the outcome of `wd_labels(id)` with an exhaustive catch over
-/// every `WikiError` variant (including `UserBlocked`) and `std.json.Bad`.
+/// every `WikiError` variant (including `UserBlocked`) and `WikiError.JsonError`.
 fn wikidata_labels_error(id: str) -> str needs { Wiki } {
     try {
         let labels = wd_labels(id) ?
@@ -155,7 +155,6 @@ fn wikidata_labels_error(id: str) -> str needs { Wiki } {
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -178,7 +177,6 @@ fn wikidata_set_label_error(id: str, lang: str, value: str) -> str needs { Wiki 
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -201,7 +199,6 @@ fn wikidata_set_description_error(id: str, lang: str, value: str) -> str needs {
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -227,7 +224,6 @@ fn wikidata_item_error(id: str) -> str needs { Wiki } {
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -294,7 +290,7 @@ test "wikidata: wd_property parses datatype and terms" {
 test "wikidata: wd_item maps API errors and bad JSON" {
     provide { Wiki.WikidataFake } {
         assert wikidata_item_error("QBlocked") == "userblocked"
-        assert wikidata_item_error("QBadJson") == "badjson"
+        assert wikidata_item_error("QBadJson") == "jsonerror"
         assert wikidata_item_error("QApiError") == "some-error"
     }
 }
@@ -399,7 +395,7 @@ test "wikidata: missing entity in wbeditentity response fails no-entity" {
 test "wikidata: API errors map to typed WikiError and bad JSON surfaces" {
     provide { Wiki.WikidataFake } {
         assert wikidata_labels_error("QBlocked") == "userblocked"
-        assert wikidata_labels_error("QBadJson") == "badjson"
+        assert wikidata_labels_error("QBadJson") == "jsonerror"
         assert wikidata_labels_error("QApiError") == "some-error"
         assert wikidata_set_label_error("QBlocked", "en", "Douglas Adams") == "userblocked"
         assert wikidata_set_description_error("QBlocked", "en", "English writer and humorist") == "userblocked"

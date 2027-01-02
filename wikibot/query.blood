@@ -46,7 +46,7 @@ struct SearchEnvelope {
 
 /// Searches the wiki for `query`, returning at most `limit` hits.
 /// Follows `sroffset` continuation in chunks of 50, capped at 200 rounds.
-pub fn search(query: str, limit: u64) -> Vec<SearchResult> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn search(query: str, limit: u64) -> Vec<SearchResult> needs { Wiki } fails { WikiError } {
     let out = Vec.new<SearchResult>()
     if limit == 0 { return out }
     let base: Vec<(str, str)> = [
@@ -116,7 +116,7 @@ struct PrefixEnvelope {
 
 /// Returns title suggestions starting with `prefix`, up to `limit`.
 /// Requests in chunks of at most 20 and follows continuation.
-pub fn prefixsearch(prefix: str, limit: u64) -> Vec<SearchSuggestion> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn prefixsearch(prefix: str, limit: u64) -> Vec<SearchSuggestion> needs { Wiki } fails { WikiError } {
     let out = Vec.new<SearchSuggestion>()
     if limit == 0 { return out }
     let chunk: u64 = if limit < 20 { limit } else { 20 }
@@ -182,7 +182,7 @@ struct AllPagesEnvelope {
 
 /// Lists main-namespace pages whose titles start with `prefix`, up to `limit`.
 /// Requests in chunks of 500 and follows `apcontinue`.
-pub fn allpages(prefix: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn allpages(prefix: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError } {
     let out = Vec.new<Page>()
     if limit == 0 { return out }
     let base: Vec<(str, str)> = [
@@ -248,7 +248,7 @@ struct RandomEnvelope {
 
 /// Fetches one random main-namespace page (`list=random`).
 /// Fails with `WikiError.PageNotFound` when the API returns no page.
-pub fn random_page() -> Page needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn random_page() -> Page needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("query", [
         ("list", "random"),
         ("rnnamespace", "0"),
@@ -299,7 +299,7 @@ struct PageInfoManyEnvelope {
 
 /// Fetches basic info for many titles in batches of 50 (`prop=info`).
 /// Missing and invalid titles are returned with `exists = false`.
-pub fn page_info_many(titles: Vec<str>) -> Vec<PageInfo> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn page_info_many(titles: Vec<str>) -> Vec<PageInfo> needs { Wiki } fails { WikiError } {
     let out = Vec.new<PageInfo>()
     let total = titles.len()
     let start: u64 = 0

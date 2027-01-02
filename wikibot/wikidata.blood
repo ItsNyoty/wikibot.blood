@@ -152,7 +152,7 @@ pub struct WdEditResponse {
 
 /// Fetches a single entity with `props=prop` and returns it, or `None` when the
 /// entity is missing from the response.
-fn wd_get_entity(id: str, prop: str) -> Option<WdEntityRaw> needs { Wiki } fails { WikiError, std.json.Bad } {
+fn wd_get_entity(id: str, prop: str) -> Option<WdEntityRaw> needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("wbgetentities", [
         ("ids", id.clone()),
         ("props", prop.clone()),
@@ -182,7 +182,7 @@ fn wd_term_data(kind: str, lang: str, value: str) -> str {
 
 /// Decodes a `wbeditentity` response body and returns true when it contains
 /// an entity.
-fn wd_edit_result(body: str) -> bool fails { WikiError, std.json.Bad } {
+fn wd_edit_result(body: str) -> bool fails { WikiError } {
     let parsed: WdEditResponse = decode_body<WdEditResponse>(body) ?
     match parsed.entity {
         .Some(_) => true,
@@ -286,7 +286,7 @@ priv fn wd_map_sitelinks(m: Map<str, WdSitelinkRaw>) -> Vec<Sitelink> {
 
 /// Fetches the labels of entity `id` (`props=labels`).
 /// Returns an empty Vec when the entity is missing or has no labels.
-pub fn wd_labels(id: str) -> Vec<Label> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_labels(id: str) -> Vec<Label> needs { Wiki } fails { WikiError } {
     let out = Vec.new<Label>()
     match wd_get_entity(id, "labels") ? {
         .Some(entity) => match entity.labels {
@@ -315,7 +315,7 @@ pub fn wd_labels(id: str) -> Vec<Label> needs { Wiki } fails { WikiError, std.js
 
 /// Fetches the descriptions of entity `id` (`props=descriptions`).
 /// Returns an empty Vec when the entity is missing or has no descriptions.
-pub fn wd_descriptions(id: str) -> Vec<Description> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_descriptions(id: str) -> Vec<Description> needs { Wiki } fails { WikiError } {
     let out = Vec.new<Description>()
     match wd_get_entity(id, "descriptions") ? {
         .Some(entity) => match entity.descriptions {
@@ -344,7 +344,7 @@ pub fn wd_descriptions(id: str) -> Vec<Description> needs { Wiki } fails { WikiE
 
 /// Fetches all aliases of entity `id` (`props=aliases`), flattened across
 /// languages. Returns an empty Vec when the entity is missing or has no aliases.
-pub fn wd_aliases(id: str) -> Vec<Alias> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_aliases(id: str) -> Vec<Alias> needs { Wiki } fails { WikiError } {
     let out = Vec.new<Alias>()
     match wd_get_entity(id, "aliases") ? {
         .Some(entity) => match entity.aliases {
@@ -384,7 +384,7 @@ pub fn wd_aliases(id: str) -> Vec<Alias> needs { Wiki } fails { WikiError, std.j
 /// Fetches the sitelinks of entity `id` (`props=sitelinks`).
 /// `site` comes from the entry's `site` field and falls back to the map key.
 /// Returns an empty Vec when the entity is missing or has no sitelinks.
-pub fn wd_sitelinks(id: str) -> Vec<Sitelink> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_sitelinks(id: str) -> Vec<Sitelink> needs { Wiki } fails { WikiError } {
     let out = Vec.new<Sitelink>()
     match wd_get_entity(id, "sitelinks") ? {
         .Some(entity) => match entity.sitelinks {
@@ -414,7 +414,7 @@ pub fn wd_sitelinks(id: str) -> Vec<Sitelink> needs { Wiki } fails { WikiError, 
 /// Fetches item `id` (`wbgetentities` with labels, descriptions, aliases and
 /// sitelinks) as an `Item`. Returns `None` when the entity is missing or the
 /// response has no such entity.
-pub fn wd_item(id: str) -> Option<Item> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_item(id: str) -> Option<Item> needs { Wiki } fails { WikiError } {
     let maybe = wd_get_entity(id, "labels|descriptions|aliases|sitelinks") ?
     let .Some(entity) = maybe else { return .None }
     let item_id = entity.id ?? id.clone()
@@ -446,7 +446,7 @@ pub fn wd_item(id: str) -> Option<Item> needs { Wiki } fails { WikiError, std.js
 /// Fetches property `id` (`wbgetentities` with datatype and terms) as a
 /// `Property`. Returns `None` when the entity is missing or the response has
 /// no such entity.
-pub fn wd_property(id: str) -> Option<Property> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_property(id: str) -> Option<Property> needs { Wiki } fails { WikiError } {
     let maybe = wd_get_entity(id, "datatype|labels|descriptions|aliases|sitelinks") ?
     let .Some(entity) = maybe else { return .None }
     let prop_id = entity.id ?? id.clone()
@@ -482,7 +482,7 @@ pub fn wd_property(id: str) -> Option<Property> needs { Wiki } fails { WikiError
 /// Sets the label of entity `id` in language `lang` to `value` (`wbeditentity`).
 /// Fails with `WikiError.ApiError { code: "bad-lang", .. }` when `lang` is empty,
 /// and `{ code: "no-entity", .. }` when the response contains no entity.
-pub fn wd_set_label(id: str, lang: str, value: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_set_label(id: str, lang: str, value: str) -> bool needs { Wiki } fails { WikiError } {
     if lang.is_empty() {
         fail WikiError.ApiError { code: "bad-lang", info: "language code is required" }
     }
@@ -500,7 +500,7 @@ pub fn wd_set_label(id: str, lang: str, value: str) -> bool needs { Wiki } fails
 /// (`wbeditentity`). Fails with `WikiError.ApiError { code: "bad-lang", .. }`
 /// when `lang` is empty, and `{ code: "no-entity", .. }` when the response
 /// contains no entity.
-pub fn wd_set_description(id: str, lang: str, value: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_set_description(id: str, lang: str, value: str) -> bool needs { Wiki } fails { WikiError } {
     if lang.is_empty() {
         fail WikiError.ApiError { code: "bad-lang", info: "language code is required" }
     }

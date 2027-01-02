@@ -80,7 +80,7 @@ pub struct PageActionPurgeItem {
 
 /// Deletes a page (`action=delete`) with a CSRF token.
 /// Returns the title reported by the API (falling back to `title`).
-pub fn delete_page(title: str, reason: str) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn delete_page(title: str, reason: str) -> str needs { Wiki } fails { WikiError } {
     let token = edit_token() ?
     let resp = Wiki.request_post("delete", [
         ("title", title.clone()),
@@ -96,7 +96,7 @@ pub fn delete_page(title: str, reason: str) -> str needs { Wiki } fails { WikiEr
 
 /// Undeletes a page (`action=undelete`) with a CSRF token.
 /// Returns the title reported by the API (falling back to `title`).
-pub fn undelete_page(title: str, reason: str) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn undelete_page(title: str, reason: str) -> str needs { Wiki } fails { WikiError } {
     let token = edit_token() ?
     let resp = Wiki.request_post("undelete", [
         ("title", title.clone()),
@@ -113,7 +113,7 @@ pub fn undelete_page(title: str, reason: str) -> str needs { Wiki } fails { Wiki
 /// Moves a page (`action=move`) with a CSRF token.
 /// Unless `redirect` is true, sends `noredirect=1` to suppress the redirect.
 /// Returns the destination title reported by the API (falling back to `new_title`).
-pub fn move_page(title: str, new_title: str, reason: str, redirect: bool) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn move_page(title: str, new_title: str, reason: str, redirect: bool) -> str needs { Wiki } fails { WikiError } {
     let token = edit_token() ?
     let params: Vec<(str, str)> = [
         ("from", title.clone()),
@@ -133,7 +133,7 @@ pub fn move_page(title: str, new_title: str, reason: str, redirect: bool) -> str
 }
 
 /// Renames a page: a move that leaves no redirect behind.
-pub fn rename(title: str, new_title: str, reason: str) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn rename(title: str, new_title: str, reason: str) -> str needs { Wiki } fails { WikiError } {
     move_page(title, new_title, reason, false) ?
 }
 
@@ -147,7 +147,7 @@ pub struct ProtectSpec {
 
 /// Protects a page (`action=protect`) with the given protection spec and expiry.
 /// Returns the title reported by the API (falling back to `title`).
-pub fn protect_page(title: str, reason: str, spec: ProtectSpec) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn protect_page(title: str, reason: str, spec: ProtectSpec) -> str needs { Wiki } fails { WikiError } {
     let token = edit_token() ?
     let resp = Wiki.request_post("protect", [
         ("title", title.clone()),
@@ -164,12 +164,12 @@ pub fn protect_page(title: str, reason: str, spec: ProtectSpec) -> str needs { W
 }
 
 /// Removes all protections from a page (empty protection list, infinite expiry).
-pub fn unprotect_page(title: str, reason: str) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn unprotect_page(title: str, reason: str) -> str needs { Wiki } fails { WikiError } {
     protect_page(title, reason, ProtectSpec { protections: "", expiry: "infinite" }) ?
 }
 
 /// Patrols a revision (`action=patrol`) with a patrol token.
-pub fn patrol_page(revid: u64) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn patrol_page(revid: u64) -> bool needs { Wiki } fails { WikiError } {
     let token = patrol_token() ?
     let resp = Wiki.request_post("patrol", [
         ("revid", "${revid}"),
@@ -183,7 +183,7 @@ pub fn patrol_page(revid: u64) -> bool needs { Wiki } fails { WikiError, std.jso
 }
 
 /// Purges a page's cache (`action=purge`, a GET with no token).
-pub fn purge_page(title: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn purge_page(title: str) -> bool needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("purge", [
         ("titles", title.clone()),
     ]) ?

@@ -141,7 +141,6 @@ test "watchlist: errors map through exhaustive WikiError catch" {
             WikiError.CaptchaError { .. } => "captcha",
             WikiError.ReadOnly { .. } => "readonly",
             WikiError.RateLimited { .. } => "ratelimited",
-            std.json.Bad { .. } => "badjson",
         }
         assert result == ""
     }

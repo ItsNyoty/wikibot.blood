@@ -145,7 +145,7 @@ priv fn wd_push_summary(mut params: Vec<(str, str)>, summary: str) {
 /// Requires a successful edit response: decodes the body (mapping API errors)
 /// and returns true only when `success` is present and truthy. A missing or
 /// false `success` fails with `WikiError.ApiError { code: fail_code, .. }`.
-priv fn wd_require_success(body: str, fail_code: str) -> bool fails { WikiError, std.json.Bad } {
+priv fn wd_require_success(body: str, fail_code: str) -> bool fails { WikiError } {
     let parsed: std.json.Value = decode_body<std.json.Value>(body) ?
     match parsed.get_view("success") {
         .Some(v) => {
@@ -177,7 +177,7 @@ priv fn wd_require_success(body: str, fail_code: str) -> bool fails { WikiError,
 
 /// Fetches a CSRF token, appends it to `params`, POSTs `action`, and requires
 /// a truthy `success` in the response.
-priv fn wd_post_with_token(action: str, mut params: Vec<(str, str)>, fail_code: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+priv fn wd_post_with_token(action: str, mut params: Vec<(str, str)>, fail_code: str) -> bool needs { Wiki } fails { WikiError } {
     let token = edit_token() ?
     params.push(("token", token.token.clone()))
     let resp = Wiki.request_post(action, params) ?
@@ -288,7 +288,7 @@ priv fn wd_append_claims_from_value(mut out: Vec<Claim>, val: std.json.Value, fa
 /// Decodes a `wbgetclaims` response body into claims, flattening all property
 /// maps in the map's iteration order. Also accepts a map value that is a
 /// single claim object and a top-level `claim` object/array.
-priv fn wd_decode_claims(body: str) -> Vec<Claim> fails { WikiError, std.json.Bad } {
+priv fn wd_decode_claims(body: str) -> Vec<Claim> fails { WikiError } {
     let parsed: WdClaimsResponse = decode_body<WdClaimsResponse>(body) ?
     let out = Vec.new<Claim>()
     let has_claims = false
@@ -352,7 +352,7 @@ priv fn wd_replace_rank(move claim: std.json.Value, rank: str) -> std.json.Value
 /// Fetches all claims of entity `entity` (`wbgetclaims` with
 /// `props=references`), flattened across properties in map iteration order.
 /// Returns an empty Vec when the response has no claims.
-pub fn wd_get_claims(entity: str) -> Vec<Claim> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_get_claims(entity: str) -> Vec<Claim> needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("wbgetclaims", [
         ("entity", entity.clone()),
         ("props", "references"),
@@ -363,7 +363,7 @@ pub fn wd_get_claims(entity: str) -> Vec<Claim> needs { Wiki } fails { WikiError
 /// Fetches the claims of entity `entity` for one property (`wbgetclaims` with
 /// `property=<property>` and `props=references`). Returns an empty Vec when
 /// there are no claims.
-pub fn wd_get_claims_for(entity: str, property: str) -> Vec<Claim> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_get_claims_for(entity: str, property: str) -> Vec<Claim> needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("wbgetclaims", [
         ("entity", entity.clone()),
         ("property", property.clone()),
@@ -374,7 +374,7 @@ pub fn wd_get_claims_for(entity: str, property: str) -> Vec<Claim> needs { Wiki 
 
 /// Fetches a single claim by GUID (`wbgetclaims&claim=<claim_id>`). Returns
 /// `None` when the response contains no claim.
-pub fn wd_get_claim(claim_id: str) -> Option<Claim> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_get_claim(claim_id: str) -> Option<Claim> needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("wbgetclaims", [
         ("claim", claim_id.clone()),
         ("props", "references"),
@@ -396,7 +396,7 @@ pub fn wd_get_claim(claim_id: str) -> Option<Claim> needs { Wiki } fails { WikiE
 /// `snaktype` is `value` (else `ApiError { code: "bad-value" }`). `summary` is
 /// sent only when non-empty. Fails with `ApiError { code: "no-claim" }` when
 /// the response has no claim id.
-pub fn wd_add_claim(entity: str, property: str, snak: SnakSpec, summary: str) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_add_claim(entity: str, property: str, snak: SnakSpec, summary: str) -> str needs { Wiki } fails { WikiError } {
     wd_check_snaktype(snak.snaktype) ?
     wd_check_value(snak.snaktype, snak.value_json) ?
     let params: Vec<(str, str)> = [
@@ -428,7 +428,7 @@ pub fn wd_add_claim(entity: str, property: str, snak: SnakSpec, summary: str) ->
 /// Removes a claim by GUID (`wbremoveclaims`). Returns true when the response
 /// has a truthy `success`; fails with `ApiError { code: "remove-failed" }`
 /// when `success` is missing or false.
-pub fn wd_remove_claim(claim_id: str, summary: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_remove_claim(claim_id: str, summary: str) -> bool needs { Wiki } fails { WikiError } {
     let params: Vec<(str, str)> = [("claim", claim_id.clone())]
     wd_push_summary(mut params, summary)
     wd_post_with_token("wbremoveclaims", mut params, "remove-failed") ?
@@ -440,7 +440,7 @@ pub fn wd_remove_claim(claim_id: str, summary: str) -> bool needs { Wiki } fails
 /// `bad-value`). `summary` is sent only when non-empty. Fails with
 /// `ApiError { code: "set-value-failed" }` when the response has no truthy
 /// `success`.
-pub fn wd_set_claim_value(claim_id: str, snak: SnakSpec, summary: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_set_claim_value(claim_id: str, snak: SnakSpec, summary: str) -> bool needs { Wiki } fails { WikiError } {
     wd_check_snaktype(snak.snaktype) ?
     wd_check_value(snak.snaktype, snak.value_json) ?
     let params: Vec<(str, str)> = [
@@ -460,7 +460,7 @@ pub fn wd_set_claim_value(claim_id: str, snak: SnakSpec, summary: str) -> bool n
 /// `bad-value`). `summary` is sent only when non-empty. Fails with
 /// `ApiError { code: "add-qualifier-failed" }` when the response has no
 /// truthy `success`.
-pub fn wd_add_qualifier(claim_id: str, property: str, snak: SnakSpec, summary: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_add_qualifier(claim_id: str, property: str, snak: SnakSpec, summary: str) -> bool needs { Wiki } fails { WikiError } {
     wd_check_snaktype(snak.snaktype) ?
     wd_check_value(snak.snaktype, snak.value_json) ?
     let params: Vec<(str, str)> = [
@@ -482,7 +482,7 @@ pub fn wd_add_qualifier(claim_id: str, property: str, snak: SnakSpec, summary: s
 /// `summary` is sent only when non-empty. Fails with
 /// `ApiError { code: "set-qualifier-failed" }` when the response has no
 /// truthy `success`.
-pub fn wd_set_qualifier(claim_id: str, patch: QualifierPatch, summary: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_set_qualifier(claim_id: str, patch: QualifierPatch, summary: str) -> bool needs { Wiki } fails { WikiError } {
     if !patch.snaktype.is_empty() {
         wd_check_snaktype(patch.snaktype) ?
     }
@@ -505,7 +505,7 @@ pub fn wd_set_qualifier(claim_id: str, patch: QualifierPatch, summary: str) -> b
 /// only when non-empty. Fails with
 /// `ApiError { code: "remove-qualifier-failed" }` when the response has no
 /// truthy `success`.
-pub fn wd_remove_qualifier(claim_id: str, qualifier_hash: str, summary: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_remove_qualifier(claim_id: str, qualifier_hash: str, summary: str) -> bool needs { Wiki } fails { WikiError } {
     let params: Vec<(str, str)> = [
         ("claim", claim_id.clone()),
         ("qualifiers", qualifier_hash.clone()),
@@ -519,7 +519,7 @@ pub fn wd_remove_qualifier(claim_id: str, qualifier_hash: str, summary: str) -> 
 /// object mapping property IDs to snak arrays). `summary` is sent only when
 /// non-empty. Fails with `ApiError { code: "add-reference-failed" }` when the
 /// response has no truthy `success`.
-pub fn wd_add_reference(claim_id: str, snaks_json: str, summary: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_add_reference(claim_id: str, snaks_json: str, summary: str) -> bool needs { Wiki } fails { WikiError } {
     let params: Vec<(str, str)> = [
         ("statement", claim_id.clone()),
         ("snaks", snaks_json.clone()),
@@ -533,7 +533,7 @@ pub fn wd_add_reference(claim_id: str, snaks_json: str, summary: str) -> bool ne
 /// is sent as the `snaks` parameter. `summary` is sent only when non-empty.
 /// Fails with `ApiError { code: "set-reference-failed" }` when the response
 /// has no truthy `success`.
-pub fn wd_set_reference(claim_id: str, patch: ReferencePatch, summary: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_set_reference(claim_id: str, patch: ReferencePatch, summary: str) -> bool needs { Wiki } fails { WikiError } {
     let params: Vec<(str, str)> = [
         ("statement", claim_id.clone()),
         ("reference", patch.reference_hash.clone()),
@@ -548,7 +548,7 @@ pub fn wd_set_reference(claim_id: str, patch: ReferencePatch, summary: str) -> b
 /// `summary` is sent only when non-empty. Fails with
 /// `ApiError { code: "remove-reference-failed" }` when the response has no
 /// truthy `success`.
-pub fn wd_remove_reference(claim_id: str, reference_hash: str, summary: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_remove_reference(claim_id: str, reference_hash: str, summary: str) -> bool needs { Wiki } fails { WikiError } {
     let params: Vec<(str, str)> = [
         ("statement", claim_id.clone()),
         ("references", reference_hash.clone()),
@@ -567,7 +567,7 @@ pub fn wd_remove_reference(claim_id: str, reference_hash: str, summary: str) -> 
 /// `ApiError { code: "no-claim" }` when the claim is not found and
 /// `ApiError { code: "set-rank-failed" }` when the response has no truthy
 /// `success`. `summary` is sent only when non-empty.
-pub fn wd_set_claim_rank(claim_id: str, rank: str, summary: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn wd_set_claim_rank(claim_id: str, rank: str, summary: str) -> bool needs { Wiki } fails { WikiError } {
     if rank != "preferred" && rank != "normal" && rank != "deprecated" {
         fail WikiError.ApiError {
             code: "bad-rank",
@@ -578,7 +578,13 @@ pub fn wd_set_claim_rank(claim_id: str, rank: str, summary: str) -> bool needs {
     let .Some(current) = maybe_claim else {
         fail WikiError.ApiError { code: "no-claim", info: "claim not found" }
     }
-    let raw: std.json.Value = std.json.decode<std.json.Value>(current.raw_json) ?
+    let raw: std.json.Value = try {
+        std.json.decode<std.json.Value>(current.raw_json) ?
+    } catch {
+        std.json.Bad { at, expected, .. } => fail WikiError.JsonError {
+            message: "invalid claim JSON at byte ${at}: expected ${expected}",
+        },
+    }
     let updated = wd_replace_rank(move raw, rank)
     let params: Vec<(str, str)> = [("claim", updated.encode())]
     wd_push_summary(mut params, summary)

@@ -47,7 +47,7 @@ struct AuthUserinfoData {
 
 /// Fetches information about the current user (`meta=userinfo`).
 /// Anonymous callers have `id == 0` and `anon == true`.
-pub fn user_info() -> UserInfo needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn user_info() -> UserInfo needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("query", [
         ("meta", "userinfo"),
         ("uiprop", "blockinfo|groups"),
@@ -74,14 +74,14 @@ pub fn user_info() -> UserInfo needs { Wiki } fails { WikiError, std.json.Bad } 
 }
 
 /// Returns true when the current user is logged in (`id > 0` and not anonymous).
-pub fn is_logged_in() -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn is_logged_in() -> bool needs { Wiki } fails { WikiError } {
     let user = user_info() ?
     user.id > 0 && !user.anon
 }
 
 /// Returns the current `UserInfo`, or fails with `WikiError.NotLoggedIn`
 /// when the caller is anonymous.
-pub fn require_login() -> UserInfo needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn require_login() -> UserInfo needs { Wiki } fails { WikiError } {
     let user = user_info() ?
     if user.anon || user.id == 0 {
         fail WikiError.NotLoggedIn
@@ -106,7 +106,7 @@ struct AuthClientLoginData {
 /// Logs in with a two-factor authentication code (`OATHToken`).
 /// Uses the AuthManager `action=clientlogin` flow: obtains a login token,
 /// then POSTs the credentials with the 2FA code.
-pub fn login_2fa(method: LoginMethod, code: str) -> LoginResult needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn login_2fa(method: LoginMethod, code: str) -> LoginResult needs { Wiki } fails { WikiError } {
     // Step 1: obtain a login token.
     let token = login_token() ?
 

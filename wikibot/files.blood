@@ -146,7 +146,7 @@ pub struct FilesRotateEnvelope {
 
 /// Fetches file metadata (`prop=imageinfo&iiprop=url|size|mime|sha1`).
 /// A missing file returns a `FileInfo` with `exists = false` and default fields.
-pub fn file_info(title: str) -> FileInfo needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn file_info(title: str) -> FileInfo needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("query", [
         ("titles", title.clone()),
         ("prop", "imageinfo"),
@@ -192,7 +192,7 @@ pub fn file_info(title: str) -> FileInfo needs { Wiki } fails { WikiError, std.j
 /// Requests up to 50 revisions per round, follows continuation for up to 200
 /// rounds, and stops once `limit` revisions have been collected.
 /// `limit == 0` returns an empty Vec without making a request.
-pub fn file_history(title: str, limit: u64) -> Vec<FileRevision> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn file_history(title: str, limit: u64) -> Vec<FileRevision> needs { Wiki } fails { WikiError } {
     let out = Vec.new<FileRevision>()
     if limit == 0 { return out }
     let base: Vec<(str, str)> = [
@@ -253,7 +253,7 @@ pub fn file_history(title: str, limit: u64) -> Vec<FileRevision> needs { Wiki } 
 /// `WikiError.ApiError` when the API returns another result (such as `Warning`).
 /// For uploading local bytes use `upload_file` / `overwrite_file` (multipart)
 /// or `upload_file_chunked` (large files).
-pub fn upload_from_url(filename: str, source_url: str, comment: str, ignore_warnings: bool) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn upload_from_url(filename: str, source_url: str, comment: str, ignore_warnings: bool) -> str needs { Wiki } fails { WikiError } {
     let token = edit_token() ?
     let params: Vec<(str, str)> = [
         ("filename", filename.clone()),
@@ -284,7 +284,7 @@ pub fn upload_from_url(filename: str, source_url: str, comment: str, ignore_warn
 ///
 /// Note: MediaWiki core provides `imagerotate`, but the module is disabled on
 /// Wikimedia wikis (for performance), so this only works on wikis that enable it.
-pub fn rotate_file(title: str, rotation: u64, tags: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn rotate_file(title: str, rotation: u64, tags: str) -> bool needs { Wiki } fails { WikiError } {
     if rotation != 90 && rotation != 180 && rotation != 270 {
         fail WikiError.ApiError { code: "bad-rotation", info: "rotation must be 90, 180 or 270" }
     }
@@ -315,7 +315,7 @@ pub fn rotate_file(title: str, rotation: u64, tags: str) -> bool needs { Wiki } 
 /// Returns a `StashUpload` carrying the server's `filekey`, `offset`,
 /// `filename` and `result`; fails with `upload-failed` for a non-`Success`
 /// result or `no-upload-result` when the response has no `upload` object.
-pub fn stash_upload(filename: str, data: Vec<u8>, ignore_warnings: bool) -> StashUpload needs { Wiki, Upload } fails { WikiError, std.json.Bad } {
+pub fn stash_upload(filename: str, data: Vec<u8>, ignore_warnings: bool) -> StashUpload needs { Wiki, Upload } fails { WikiError } {
     let token = edit_token() ?
     let fields: Vec<(str, str)> = [
         ("filename", filename.clone()),
@@ -356,7 +356,7 @@ pub fn stash_upload(filename: str, data: Vec<u8>, ignore_warnings: bool) -> Stas
 ///
 /// MediaWiki enforces a minimum size for non-final chunks (configured by
 /// `$wgMinUploadChunkSize`, commonly 1024 bytes), so choose chunk sizes above it.
-pub fn upload_chunk(filename: str, filekey: str, offset: u64, file_size: u64, data: Vec<u8>, ignore_warnings: bool) -> StashUpload needs { Wiki, Upload } fails { WikiError, std.json.Bad } {
+pub fn upload_chunk(filename: str, filekey: str, offset: u64, file_size: u64, data: Vec<u8>, ignore_warnings: bool) -> StashUpload needs { Wiki, Upload } fails { WikiError } {
     let token = edit_token() ?
     let fields: Vec<(str, str)> = [
         ("filename", filename.clone()),
@@ -397,7 +397,7 @@ pub fn upload_chunk(filename: str, filekey: str, offset: u64, file_size: u64, da
 /// `ignorewarnings=1` only when `ignore_warnings` is true. Returns the uploaded
 /// filename on `Success`; fails with `upload-failed` for another result or
 /// `no-upload-result` when the response has no `upload` object.
-pub fn commit_stashed_upload(filekey: str, filename: str, comment: str, ignore_warnings: bool) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn commit_stashed_upload(filekey: str, filename: str, comment: str, ignore_warnings: bool) -> str needs { Wiki } fails { WikiError } {
     let token = edit_token() ?
     let params: Vec<(str, str)> = [
         ("filename", filename.clone()),
@@ -425,7 +425,7 @@ pub fn commit_stashed_upload(filekey: str, filename: str, comment: str, ignore_w
 /// would otherwise return a `Warning` (see also `overwrite_file`).
 /// Returns the uploaded filename on `Success`; fails with `upload-failed` for
 /// another result or `no-upload-result` when the response has no `upload` object.
-pub fn upload_file(filename: str, data: Vec<u8>, comment: str, ignore_warnings: bool) -> str needs { Wiki, Upload } fails { WikiError, std.json.Bad } {
+pub fn upload_file(filename: str, data: Vec<u8>, comment: str, ignore_warnings: bool) -> str needs { Wiki, Upload } fails { WikiError } {
     let token = edit_token() ?
     let fields: Vec<(str, str)> = [
         ("filename", filename.clone()),
@@ -448,7 +448,7 @@ pub fn upload_file(filename: str, data: Vec<u8>, comment: str, ignore_warnings: 
 /// Overwrites a file with local bytes: `upload_file(filename, data, comment, true)`.
 /// Sends `ignorewarnings=1` so an existing file (or other warnings) does not
 /// abort the upload. Returns the uploaded filename on `Success`.
-pub fn overwrite_file(filename: str, data: Vec<u8>, comment: str) -> str needs { Wiki, Upload } fails { WikiError, std.json.Bad } {
+pub fn overwrite_file(filename: str, data: Vec<u8>, comment: str) -> str needs { Wiki, Upload } fails { WikiError } {
     upload_file(filename, data, comment, true) ?
 }
 
@@ -471,7 +471,7 @@ pub fn overwrite_file(filename: str, data: Vec<u8>, comment: str) -> str needs {
 /// the commit returns a non-`Success` result, and with `bad-chunk-size` when
 /// `chunk_size` is zero. Non-final chunks must also meet MediaWiki's minimum
 /// chunk size (`$wgMinUploadChunkSize`, commonly 1024 bytes).
-pub fn upload_file_chunked(filename: str, data: Vec<u8>, comment: str, chunk_size: u64, ignore_warnings: bool) -> str needs { Wiki, Upload } fails { WikiError, std.json.Bad } {
+pub fn upload_file_chunked(filename: str, data: Vec<u8>, comment: str, chunk_size: u64, ignore_warnings: bool) -> str needs { Wiki, Upload } fails { WikiError } {
     if chunk_size == 0 {
         fail WikiError.ApiError { code: "bad-chunk-size", info: "chunk_size must be greater than 0" }
     }
@@ -502,12 +502,12 @@ pub fn upload_file_chunked(filename: str, data: Vec<u8>, comment: str, chunk_siz
 }
 
 /// Returns the direct URL of a file (`file_info(title)?.url`).
-pub fn file_url(title: str) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn file_url(title: str) -> str needs { Wiki } fails { WikiError } {
     let info = file_info(title) ?
     info.url
 }
 
 /// Lists pages that use `file` (Commons terminology alias for `image_usage`).
-pub fn file_usage(file: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn file_usage(file: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError } {
     image_usage(file, limit) ?
 }

@@ -119,7 +119,6 @@ fn query_random_error_label() -> str needs { Wiki } {
         WikiError.RateLimited { .. } => "ratelimited",
         WikiError.EditConflict => "editconflict",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 

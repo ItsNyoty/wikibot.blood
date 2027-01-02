@@ -62,7 +62,7 @@ layer Wiki.LexemeFake: Wiki {
 }
 
 /// Classifies lexeme read outcomes with an exhaustive catch over every
-/// `WikiError` variant and `std.json.Bad`.
+/// `WikiError` variant and `WikiError.JsonError`.
 fn lexeme_error(id: str, kind: str) -> str needs { Wiki } {
     try {
         if kind == "lexeme" {
@@ -98,7 +98,6 @@ fn lexeme_error(id: str, kind: str) -> str needs { Wiki } {
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -201,9 +200,9 @@ test "wikidata lexemes: convenience readers return lexeme parts" {
 test "wikidata lexemes: API errors map and bad JSON surfaces" {
     provide { Wiki.LexemeFake } {
         assert lexeme_error("LBlocked", "lexeme") == "userblocked"
-        assert lexeme_error("LBadJson", "lexeme") == "badjson"
+        assert lexeme_error("LBadJson", "lexeme") == "jsonerror"
         assert lexeme_error("LApiError", "lexeme") == "some-error"
         assert lexeme_error("LBlocked", "form") == "userblocked"
-        assert lexeme_error("LBadJson", "sense") == "badjson"
+        assert lexeme_error("LBadJson", "sense") == "jsonerror"
     }
 }

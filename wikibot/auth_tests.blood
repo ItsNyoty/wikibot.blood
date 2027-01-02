@@ -153,7 +153,6 @@ fn auth_error_label() -> str needs { Wiki } {
         WikiError.RateLimited { .. } => "ratelimited",
         WikiError.EditConflict => "editconflict",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -176,7 +175,6 @@ fn auth_userinfo_error_code() -> str needs { Wiki } {
         WikiError.RateLimited { .. } => "ratelimited",
         WikiError.EditConflict => "editconflict",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -380,7 +378,6 @@ test "auth: decode_body maps a new API error code from errors[0]" {
         WikiError.EditConflict => "other",
         WikiError.PageNotFound { .. } => "other",
         WikiError.InvalidToken => "other",
-        std.json.Bad { .. } => "other",
     }
     assert result == "The wiki is read-only"
 }

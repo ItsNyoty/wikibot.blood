@@ -96,7 +96,7 @@ fn graph_append_items(mut out: Vec<Page>, items: Vec<GraphPageItem>, limit: u64)
 // ----- List queries -----
 
 /// Lists members of a category (for example `"Category:Science"`).
-pub fn category_members(category: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn category_members(category: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError } {
     let out = Vec.new<Page>()
     if limit == 0 { return out }
     let base: Vec<(str, str)> = [
@@ -125,7 +125,7 @@ pub fn category_members(category: str, limit: u64) -> Vec<Page> needs { Wiki } f
 }
 
 /// Lists pages that transclude a template (for example `"Template:Stub"`).
-pub fn embedded_in(template: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn embedded_in(template: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError } {
     let out = Vec.new<Page>()
     if limit == 0 { return out }
     let base: Vec<(str, str)> = [
@@ -153,7 +153,7 @@ pub fn embedded_in(template: str, limit: u64) -> Vec<Page> needs { Wiki } fails 
 }
 
 /// Lists pages linking to `page`.
-pub fn backlinks(page: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn backlinks(page: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError } {
     let out = Vec.new<Page>()
     if limit == 0 { return out }
     let base: Vec<(str, str)> = [
@@ -181,7 +181,7 @@ pub fn backlinks(page: str, limit: u64) -> Vec<Page> needs { Wiki } fails { Wiki
 }
 
 /// Lists pages that link to `page` (`prop=linkshere`).
-pub fn links_here(page: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn links_here(page: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError } {
     let out = Vec.new<Page>()
     if limit == 0 { return out }
     let base: Vec<(str, str)> = [
@@ -217,7 +217,7 @@ pub fn links_here(page: str, limit: u64) -> Vec<Page> needs { Wiki } fails { Wik
 }
 
 /// Lists pages that use `file` (for example `"File:Example.png"`).
-pub fn image_usage(file: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn image_usage(file: str, limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError } {
     let out = Vec.new<Page>()
     if limit == 0 { return out }
     let base: Vec<(str, str)> = [

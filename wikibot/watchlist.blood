@@ -60,7 +60,7 @@ fn watch_append_items(mut out: Vec<Page>, items: Vec<WatchPageItem>, limit: u64)
 // ----- Actions -----
 
 /// Adds `title` to the watchlist (`action=watch`).
-pub fn watch_page(title: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn watch_page(title: str) -> bool needs { Wiki } fails { WikiError } {
     let token = watch_token() ?
     let resp = Wiki.request_post("watch", [
         ("title", title.clone()),
@@ -71,7 +71,7 @@ pub fn watch_page(title: str) -> bool needs { Wiki } fails { WikiError, std.json
 }
 
 /// Removes `title` from the watchlist (`action=watch&unwatch=1`).
-pub fn unwatch_page(title: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn unwatch_page(title: str) -> bool needs { Wiki } fails { WikiError } {
     let token = watch_token() ?
     let resp = Wiki.request_post("watch", [
         ("title", title.clone()),
@@ -85,7 +85,7 @@ pub fn unwatch_page(title: str) -> bool needs { Wiki } fails { WikiError, std.js
 // ----- List query -----
 
 /// Lists pages on the current user's watchlist, following continuation up to `limit`.
-pub fn watchlist(limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn watchlist(limit: u64) -> Vec<Page> needs { Wiki } fails { WikiError } {
     let out = Vec.new<Page>()
     if limit == 0 { return out }
     let base: Vec<(str, str)> = [

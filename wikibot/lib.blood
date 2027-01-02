@@ -10,7 +10,7 @@ pub const DEFAULT_API_BASE: str = "https://en.wikipedia.org/w/api.php"
 /// Default User-Agent sent by `Wiki.Live`: name, version and contact, as
 /// Wikimedia's User-Agent policy asks for.
 /// Override per bot with the `WIKI_USER_AGENT` env var.
-pub const DEFAULT_USER_AGENT: str = "wikibot.blood/1.0.0 (https://github.com/ItsNyoty/wikibot.blood)"
+pub const DEFAULT_USER_AGENT: str = "wikibot.blood/1.1.0 (https://github.com/ItsNyoty/wikibot.blood)"
 
 /// MediaWiki API version this framework targets.
 pub const API_VERSION: str = "1.15"
@@ -23,8 +23,9 @@ pub enum WikiError {
     ApiError { code: str, info: str },
     /// The HTTP request failed.
     HttpError { status: u16, body: str },
-    /// Declared as a decode-error variant but not currently produced by the
-    /// library; invalid JSON surfaces as `std.json.Bad` from `decode_body`.
+    /// The API response could not be decoded as JSON (malformed JSON or a shape
+    /// mismatch). `decode_body` maps `std.json.Bad` here, so library calls fail
+    /// with `WikiError` only.
     JsonError { message: str },
     /// The action requires being logged in.
     NotLoggedIn,

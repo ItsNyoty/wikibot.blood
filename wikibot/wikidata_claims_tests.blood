@@ -328,7 +328,7 @@ layer Wiki.ClaimsFake: Wiki {
 }
 
 /// Classifies the outcome of `wd_get_claims` with an exhaustive catch over
-/// every `WikiError` variant and `std.json.Bad`.
+/// every `WikiError` variant and `WikiError.JsonError`.
 fn claims_get_error(entity: str) -> str needs { Wiki } {
     try {
         let claims = wd_get_claims(entity) ?
@@ -347,7 +347,6 @@ fn claims_get_error(entity: str) -> str needs { Wiki } {
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -439,7 +438,6 @@ fn claims_write_error(kind: str) -> str needs { Wiki } {
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -520,7 +518,7 @@ test "wikidata claims: wd_get_claim handles GUID and single/top-level shapes" {
 test "wikidata claims: wd_get_claims maps API errors and bad JSON" {
     provide { Wiki.ClaimsFake } {
         assert claims_get_error("QBlocked") == "userblocked"
-        assert claims_get_error("QBadJson") == "badjson"
+        assert claims_get_error("QBadJson") == "jsonerror"
         assert claims_get_error("QApiError") == "some-error"
     }
 }
@@ -556,7 +554,6 @@ test "wikidata claims: wd_add_claim fails no-claim when response lacks claim" {
             WikiError.EditConflict => "editconflict",
             WikiError.PageNotFound { .. } => "pagenotfound",
             WikiError.InvalidToken => "invalidtoken",
-            std.json.Bad { .. } => "badjson",
         }
         assert r == "no-claim"
     }
@@ -569,7 +566,7 @@ test "wikidata claims: wd_remove_claim returns true on success and handles optio
         assert claims_write_error("remove-missing-success") == "remove-failed"
         assert claims_write_error("remove-false") == "remove-failed"
         assert claims_write_error("blocked-post") == "userblocked"
-        assert claims_write_error("badjson-post") == "badjson"
+        assert claims_write_error("badjson-post") == "jsonerror"
     }
 }
 

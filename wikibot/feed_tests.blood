@@ -229,7 +229,6 @@ test "feed: user_contribs fails for unknown user and stops at limit" {
             WikiError.CaptchaError { .. } => "captcha",
             WikiError.ReadOnly { .. } => "readonly",
             WikiError.RateLimited { .. } => "ratelimited",
-            std.json.Bad { .. } => "badjson",
         }
         assert result == "no-fixture"
     }

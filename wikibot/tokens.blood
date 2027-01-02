@@ -25,7 +25,7 @@ pub struct TokenMapQuery {
 /// Fails with `WikiError.InvalidToken` when the response has no token for
 /// `kind` (empty or missing key), which is how MediaWiki answers an unknown type,
 /// or when MediaWiki returns the anonymous placeholder token `+\`.
-pub fn token(kind: str) -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn token(kind: str) -> EditToken needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("query", [
         ("meta", "tokens"),
         ("type", kind.clone()),
@@ -45,40 +45,40 @@ pub fn token(kind: str) -> EditToken needs { Wiki } fails { WikiError, std.json.
 }
 
 /// Fetches a patrol token (`type=patrol`).
-pub fn patrol_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn patrol_token() -> EditToken needs { Wiki } fails { WikiError } {
     token("patrol") ?
 }
 
 /// Fetches a watch token (`type=watch`, used by watch/unwatch actions).
-pub fn watch_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn watch_token() -> EditToken needs { Wiki } fails { WikiError } {
     token("watch") ?
 }
 
 /// Fetches a rollback token (`type=rollback`).
-pub fn rollback_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn rollback_token() -> EditToken needs { Wiki } fails { WikiError } {
     token("rollback") ?
 }
 
 /// Fetches an AuthManager info token (`type=authmanagerinfo`).
 /// Used by AuthManager flows that need to query authentication requests.
-pub fn authmanagerinfo_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn authmanagerinfo_token() -> EditToken needs { Wiki } fails { WikiError } {
     token("authmanagerinfo") ?
 }
 
 /// Returns the csrf token MediaWiki uses for delete.
 /// MediaWiki has no `delete` token type: `action=delete` uses the csrf token.
-pub fn delete_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn delete_token() -> EditToken needs { Wiki } fails { WikiError } {
     edit_token() ?
 }
 
 /// Returns the csrf token MediaWiki uses for move.
 /// MediaWiki has no `move` token type: `action=move` uses the csrf token.
-pub fn move_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn move_token() -> EditToken needs { Wiki } fails { WikiError } {
     edit_token() ?
 }
 
 /// Returns the csrf token MediaWiki uses for import.
 /// MediaWiki has no `import` token type: `action=import` uses the csrf token.
-pub fn import_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn import_token() -> EditToken needs { Wiki } fails { WikiError } {
     edit_token() ?
 }

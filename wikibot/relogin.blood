@@ -42,7 +42,6 @@ priv fn relogin_attempt(method: LoginMethod) -> bool needs { Wiki } {
         WikiError.EditConflict => return false,
         WikiError.PageNotFound { .. } => return false,
         WikiError.InvalidToken => return false,
-        std.json.Bad { .. } => return false,
     }
     match result {
         .LoggedIn { .. } => true,

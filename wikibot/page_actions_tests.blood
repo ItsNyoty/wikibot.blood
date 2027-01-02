@@ -201,7 +201,6 @@ fn pageaction_delete_error(title: str) -> str needs { Wiki } {
         WikiError.CaptchaError { .. } => "captcha",
         WikiError.ReadOnly { .. } => "readonly",
         WikiError.RateLimited { .. } => "ratelimited",
-        std.json.Bad { .. } => "badjson",
     }
 }
 

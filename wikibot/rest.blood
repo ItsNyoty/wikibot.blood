@@ -5,7 +5,7 @@ namespace wikibot.blood
 // and production can provide `Wiki.Live`.
 
 /// Fetches general site information (`query&meta=siteinfo`).
-pub fn site_info() -> SiteInfo needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn site_info() -> SiteInfo needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("query", [
         ("meta", "siteinfo"),
         ("siprop", "general"),
@@ -22,7 +22,7 @@ pub fn site_info() -> SiteInfo needs { Wiki } fails { WikiError, std.json.Bad } 
 }
 
 /// Fetches the wikitext content of a page (`query&prop=revisions&rvprop=content`).
-pub fn page_content(title: str) -> PageContent needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn page_content(title: str) -> PageContent needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("query", [
         ("titles", title.clone()),
         ("prop", "revisions"),
@@ -62,7 +62,7 @@ pub fn page_content(title: str) -> PageContent needs { Wiki } fails { WikiError,
 /// Fetches a fresh edit token (`query&meta=tokens&type=csrf`).
 /// MediaWiki only knows the token types `csrf`, `login`, `patrol`, ... —
 /// `type=edit` is rejected and returns an empty `query.tokens`.
-pub fn edit_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn edit_token() -> EditToken needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("query", [
         ("meta", "tokens"),
         ("type", "csrf"),
@@ -78,7 +78,7 @@ pub fn edit_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad 
 /// Fetches a fresh login token (`query&meta=tokens&type=login`).
 /// Fails with `WikiError.InvalidToken` when the response has no login token or
 /// returns the anonymous placeholder token `+\`.
-pub fn login_token() -> EditToken needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn login_token() -> EditToken needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("query", [
         ("meta", "tokens"),
         ("type", "login"),
@@ -117,7 +117,7 @@ pub enum LoginResult {
 /// After a successful `LoggedIn` result, subsequent API calls made through
 /// `Wiki.Live` will carry the session — but only if a cookie store is
 /// wired into the HTTP client (see `http.Client.Cookies`).
-pub fn login(method: LoginMethod) -> LoginResult needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn login(method: LoginMethod) -> LoginResult needs { Wiki } fails { WikiError } {
     // Step 1: obtain a login token.
     let token = login_token() ?
     let lgtoken = token.token
@@ -201,7 +201,7 @@ fn build_edit_params(title: str, text: str, options: EditOptions, token: str, cr
 /// Edits are POSTed (MediaWiki rejects `action=edit` over GET).
 /// A rejected CSRF token (`badtoken`) is retried once with a fresh token.
 /// An `editconflict` error becomes `WikiError.EditConflict`.
-fn edit_impl(title: str, text: str, options: EditOptions, create_only: bool) -> EditOutcome needs { Wiki } fails { WikiError, std.json.Bad } {
+fn edit_impl(title: str, text: str, options: EditOptions, create_only: bool) -> EditOutcome needs { Wiki } fails { WikiError } {
     let token = edit_token() ?
     let resp = Wiki.request_post("edit", build_edit_params(title, text, options, token.token, create_only)) ?
     let body = match api_error_of(resp.body) {
@@ -235,17 +235,17 @@ fn edit_impl(title: str, text: str, options: EditOptions, create_only: bool) -> 
 }
 
 /// Edits a page with full options. Retries once on a rejected CSRF token.
-pub fn edit_page_with(title: str, text: str, options: EditOptions) -> EditOutcome needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn edit_page_with(title: str, text: str, options: EditOptions) -> EditOutcome needs { Wiki } fails { WikiError } {
     edit_impl(title, text, options, false) ?
 }
 
 /// Creates a new page with full options. Sends `createonly`.
-pub fn create_page_with(title: str, text: str, options: EditOptions) -> EditOutcome needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn create_page_with(title: str, text: str, options: EditOptions) -> EditOutcome needs { Wiki } fails { WikiError } {
     edit_impl(title, text, options, true) ?
 }
 
 /// Edits a page: fetches a token, then calls `action=edit`.
-pub fn edit_page(title: str, text: str, summary: str) -> PageContent needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn edit_page(title: str, text: str, summary: str) -> PageContent needs { Wiki } fails { WikiError } {
     let options = EditOptions.new()
     options.summary = summary.clone()
     let outcome = edit_page_with(title, text, options) ?
@@ -258,7 +258,7 @@ pub fn edit_page(title: str, text: str, summary: str) -> PageContent needs { Wik
 }
 
 /// Creates a new page. Fails if the title already exists (MediaWiki rejects `createonly` duplicates).
-pub fn create_page(title: str, text: str, summary: str) -> PageContent needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn create_page(title: str, text: str, summary: str) -> PageContent needs { Wiki } fails { WikiError } {
     let options = EditOptions.new()
     options.summary = summary.clone()
     let outcome = create_page_with(title, text, options) ?
@@ -273,7 +273,7 @@ pub fn create_page(title: str, text: str, summary: str) -> PageContent needs { W
 // ----- Page info, revisions and diffs -----
 
 /// Fetches basic information about a page (`prop=info`).
-pub fn page_info(title: str) -> PageInfo needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn page_info(title: str) -> PageInfo needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("query", [
         ("titles", title.clone()),
         ("prop", "info"),
@@ -298,7 +298,7 @@ pub fn page_info(title: str) -> PageInfo needs { Wiki } fails { WikiError, std.j
 
 /// Lists revisions of a page, newest first (`prop=revisions`).
 /// `limit` is clamped to 1..=500 (MediaWiki's default per-request cap for callers without the `apihighlimits` right).
-pub fn page_revisions(title: str, limit: u64) -> Vec<Revision> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn page_revisions(title: str, limit: u64) -> Vec<Revision> needs { Wiki } fails { WikiError } {
     let capped: u64 = if limit < 1 { 1 } else if limit > 500 { 500 } else { limit }
     let resp = Wiki.request("query", [
         ("titles", title.clone()),
@@ -344,7 +344,7 @@ pub fn page_revisions(title: str, limit: u64) -> Vec<Revision> needs { Wiki } fa
 }
 
 /// Fetches an HTML diff between two revisions (`action=compare`).
-pub fn diff_revisions(from_revid: u64, to_revid: u64) -> str needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn diff_revisions(from_revid: u64, to_revid: u64) -> str needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("compare", [
         ("fromrev", "${from_revid}"),
         ("torev", "${to_revid}"),
@@ -408,12 +408,20 @@ pub fn api_error_to_wiki_error(e: ApiErrorObject) -> WikiError {
 }
 
 /// Decodes `body` as `T`, first mapping a MediaWiki `error` object to a typed `WikiError`.
-pub fn decode_body<T: std.Json>(body: str) -> T fails { WikiError, std.json.Bad } {
+/// Malformed or type-mismatched JSON is reported as `WikiError.JsonError`; this function
+/// fails only with `WikiError`.
+pub fn decode_body<T: std.Json>(body: str) -> T fails { WikiError } {
     match api_error_of(body) {
         .Some(e) => fail api_error_to_wiki_error(e),
         .None => (),
     }
-    std.json.decode(body) ?
+    try {
+        std.json.decode(body) ?
+    } catch {
+        std.json.Bad { at, expected, .. } => fail WikiError.JsonError {
+            message: "invalid JSON at byte ${at}: expected ${expected}",
+        },
+    }
 }
 
 // ----- JSON decode targets (formatversion=2 flattens the response) -----

@@ -1,7 +1,7 @@
 /// The `wikibot` library package: MediaWiki client framework for Blood.
 Package {
     name: "wikibot.blood"
-    version: "1.0.0"
+    version: "1.1.0"
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }

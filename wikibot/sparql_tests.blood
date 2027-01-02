@@ -60,7 +60,6 @@ test "sparql: query error propagates as ApiError" {
             WikiError.EditConflict => "editconflict",
             WikiError.PageNotFound { .. } => "pagenotfound",
             WikiError.InvalidToken => "invalidtoken",
-            std.json.Bad { .. } => "badjson",
         }
         assert result == "apierror"
     }
@@ -92,7 +91,19 @@ test "sparql: sparql_bindings rejects malformed JSON" {
         let _ = sparql_bindings("not-json") ?
         "ok"
     } catch {
-        std.json.Bad { .. } => "badjson",
+        WikiError.JsonError { .. } => "jsonerror",
+        WikiError.InvalidTitle { .. } => "other",
+        WikiError.ApiError { .. } => "other",
+        WikiError.HttpError { .. } => "other",
+        WikiError.NotLoggedIn => "other",
+        WikiError.UserBlocked { .. } => "other",
+        WikiError.SpamblacklistError { .. } => "other",
+        WikiError.CaptchaError { .. } => "other",
+        WikiError.ReadOnly { .. } => "other",
+        WikiError.RateLimited { .. } => "other",
+        WikiError.EditConflict => "other",
+        WikiError.PageNotFound { .. } => "other",
+        WikiError.InvalidToken => "other",
     }
-    assert result == "badjson"
+    assert result == "jsonerror"
 }

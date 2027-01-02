@@ -90,7 +90,6 @@ test "service: default fake token(nope) fails with InvalidToken" {
             WikiError.CaptchaError { .. } => service_error_label(WikiError.CaptchaError { info: "" }),
             WikiError.ReadOnly { .. } => service_error_label(WikiError.ReadOnly { info: "" }),
             WikiError.RateLimited { .. } => service_error_label(WikiError.RateLimited { info: "" }),
-            std.json.Bad { .. } => "badjson",
         }
         assert result == "invalidtoken"
     }

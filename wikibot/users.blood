@@ -78,7 +78,7 @@ struct UsersUnblockData {
 /// Fetches details about user `name` (`list=users`).
 /// Anonymous/missing users come back with `id == 0`, empty groups/rights and a
 /// zero edit count; a blocked user has `blocked == true`.
-pub fn user_details(name: str) -> UserDetails needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn user_details(name: str) -> UserDetails needs { Wiki } fails { WikiError } {
     let resp = Wiki.request("query", [
         ("list", "users"),
         ("ususers", name.clone()),
@@ -115,7 +115,7 @@ pub fn user_details(name: str) -> UserDetails needs { Wiki } fails { WikiError, 
 /// Blocks `user` with `reason` and `expiry` (`action=block`).
 /// When `anon_only` is true, sends `anononly=1` so only anonymous edits from
 /// that IP are blocked. Returns true on success.
-pub fn block_user(user: str, reason: str, expiry: str, anon_only: bool) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn block_user(user: str, reason: str, expiry: str, anon_only: bool) -> bool needs { Wiki } fails { WikiError } {
     let token = edit_token() ?
     let params: Vec<(str, str)> = [
         ("user", user.clone()),
@@ -134,7 +134,7 @@ pub fn block_user(user: str, reason: str, expiry: str, anon_only: bool) -> bool 
 
 /// Unblocks `user` with `reason` (`action=unblock`).
 /// Returns true on success.
-pub fn unblock_user(user: str, reason: str) -> bool needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn unblock_user(user: str, reason: str) -> bool needs { Wiki } fails { WikiError } {
     let token = edit_token() ?
     let resp = Wiki.request_post("unblock", [
         ("user", user.clone()),
@@ -149,7 +149,7 @@ pub fn unblock_user(user: str, reason: str) -> bool needs { Wiki } fails { WikiE
 }
 
 /// Returns the group names of user `name` (convenience wrapper over `user_details`).
-pub fn user_groups(name: str) -> Vec<str> needs { Wiki } fails { WikiError, std.json.Bad } {
+pub fn user_groups(name: str) -> Vec<str> needs { Wiki } fails { WikiError } {
     let details = user_details(name) ?
     details.groups
 }

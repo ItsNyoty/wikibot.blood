@@ -340,7 +340,7 @@ layer Upload.FilesTestFake: Upload {
 }
 
 /// Classifies the outcome of `file_info(title)` with an exhaustive catch over
-/// every `WikiError` variant (including `UserBlocked`) and `std.json.Bad`.
+/// every `WikiError` variant (including `UserBlocked`) and `WikiError.JsonError`.
 fn files_probe_error(title: str) -> str needs { Wiki } {
     try {
         let info = file_info(title) ?
@@ -359,7 +359,6 @@ fn files_probe_error(title: str) -> str needs { Wiki } {
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -382,7 +381,6 @@ fn files_upload_error(filename: str, ignore_warnings: bool) -> str needs { Wiki 
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -405,7 +403,6 @@ fn files_upload_file_error(filename: str, data: Vec<u8>, ignore_warnings: bool) 
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -428,7 +425,6 @@ fn files_stash_error(filename: str, data: Vec<u8>, ignore_warnings: bool) -> str
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -451,7 +447,6 @@ fn files_chunk_error(filename: str, filekey: str, offset: u64, file_size: u64, d
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -474,7 +469,6 @@ fn files_commit_error(filekey: str, filename: str, comment: str, ignore_warnings
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -497,7 +491,6 @@ fn files_chunked_error(filename: str, data: Vec<u8>, comment: str, chunk_size: u
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -520,7 +513,6 @@ fn files_rotate_error(title: str, rotation: u64, tags: str) -> str needs { Wiki 
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -644,7 +636,7 @@ test "files: file_usage delegates to image_usage" {
 test "files: errors map through exhaustive WikiError catch" {
     provide { Wiki.FilesFake } {
         assert files_probe_error("File:Blocked.png") == "userblocked"
-        assert files_probe_error("File:BadJson.png") == "badjson"
+        assert files_probe_error("File:BadJson.png") == "jsonerror"
         assert files_probe_error("File:Example.jpg") == "ok-exists"
         assert files_probe_error("File:Missing.png") == "ok-missing"
     }

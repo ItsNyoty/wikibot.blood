@@ -189,7 +189,6 @@ fn edit_error_code(title: str) -> str needs { Wiki } {
         WikiError.CaptchaError { .. } => "captcha",
         WikiError.ReadOnly { .. } => "readonly",
         WikiError.RateLimited { .. } => "ratelimited",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -212,7 +211,6 @@ fn content_error_code(title: str) -> str needs { Wiki } {
         WikiError.CaptchaError { .. } => "captcha",
         WikiError.ReadOnly { .. } => "readonly",
         WikiError.RateLimited { .. } => "ratelimited",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -235,7 +233,6 @@ fn revisions_error_code(title: str) -> str needs { Wiki } {
         WikiError.CaptchaError { .. } => "captcha",
         WikiError.ReadOnly { .. } => "readonly",
         WikiError.RateLimited { .. } => "ratelimited",
-        std.json.Bad { .. } => "badjson",
     }
 }
 

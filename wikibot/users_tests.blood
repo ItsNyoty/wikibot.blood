@@ -157,7 +157,7 @@ layer Wiki.UsersStaleTokenFake: Wiki {
 }
 
 /// Returns a short label for the error `user_groups(name)` raises (or "ok").
-/// Exhaustive over `WikiError` plus `std.json.Bad`; API errors yield their code.
+/// Exhaustive over `WikiError` plus `WikiError.JsonError`; API errors yield their code.
 fn users_error_label(name: str) -> str needs { Wiki } {
     try {
         let _ = user_groups(name) ?
@@ -176,7 +176,6 @@ fn users_error_label(name: str) -> str needs { Wiki } {
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -199,7 +198,6 @@ fn users_block_error_label(user: str, anon_only: bool) -> str needs { Wiki } {
         WikiError.EditConflict => "editconflict",
         WikiError.PageNotFound { .. } => "pagenotfound",
         WikiError.InvalidToken => "invalidtoken",
-        std.json.Bad { .. } => "badjson",
     }
 }
 
@@ -353,7 +351,6 @@ test "users: unblock_user fails when the token is rejected" {
             WikiError.EditConflict => "editconflict",
             WikiError.PageNotFound { .. } => "pagenotfound",
             WikiError.InvalidToken => "invalidtoken",
-            std.json.Bad { .. } => "badjson",
         }
         assert label == "badtoken"
     }
