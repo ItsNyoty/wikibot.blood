@@ -94,7 +94,7 @@ layer Wiki.TokensAnonFake: Wiki {
     }
 }
 
-/// Maps a `WikiError` or JSON decode failure to a short tag for assertions.
+/// Maps a `WikiError` (including `WikiError.JsonError`) to a short tag for assertions.
 fn tokens_error_code(e: WikiError) -> str {
     match e {
         WikiError.InvalidToken => "invalidtoken",

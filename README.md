@@ -105,7 +105,7 @@ Package {
     deps: [
         Dep {
             name: "wikibot.blood"
-            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v1.1.0", path: "wikibot" }
+            source: .Git { url: "https://github.com/ItsNyoty/wikibot.blood", tag: "v1.1.1", path: "wikibot" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
@@ -135,7 +135,7 @@ blood run
 WIKI_API_BASE="https://commons.wikimedia.org/w/api.php" blood run
 ```
 
-`Wiki.Live` sends `User-Agent: wikibot.blood/1.1.0 (https://github.com/ItsNyoty/wikibot.blood)`. Wikimedia's User-Agent policy asks for a name, a version and a contact, so before editing on a real wiki set `WIKI_USER_AGENT` to identify your own bot:
+`Wiki.Live` sends `User-Agent: wikibot.blood/1.1.1 (https://github.com/ItsNyoty/wikibot.blood)`. Wikimedia's User-Agent policy asks for a name, a version and a contact, so before editing on a real wiki set `WIKI_USER_AGENT` to identify your own bot:
 
 ```sh
 WIKI_USER_AGENT="mybot/1.0 (https://example.org/mybot; me@example.org)" blood run
@@ -1081,7 +1081,7 @@ Retries/backoff/`maxlag`/minimum-interval throttling are wired into `Wiki.Live` 
 | Field | Default | Meaning |
 |---|---|---|
 | `api_base` | `wikibot.blood.DEFAULT_API_BASE` (`https://en.wikipedia.org/w/api.php`) | MediaWiki API endpoint |
-| `user_agent` | `wikibot.blood.DEFAULT_USER_AGENT` (`wikibot.blood/1.1.0 (...)`) | `User-Agent` header |
+| `user_agent` | `wikibot.blood.DEFAULT_USER_AGENT` (`wikibot.blood/1.1.1 (...)`) | `User-Agent` header |
 | `access_token` | `None` | OAuth 2.0 bearer token (`.Some(token)` when set) |
 | `oauth1` | `None` | `Option<OAuth1Credentials>`; `.Some(...)` only when all four OAuth 1.0a values are non-empty |
 | `oauth1_incomplete` | `false` | `true` when some but not all four OAuth 1.0a values are set |
@@ -1148,7 +1148,7 @@ All recognized variables use the `WIKI_*` names exposed as `ENV_*` constants in 
 | Variable | Constant | Default | Notes |
 |---|---|---|---|
 | `WIKI_API_BASE` | `ENV_API_BASE` | `DEFAULT_API_BASE` (`https://en.wikipedia.org/w/api.php`) | API endpoint for `Wiki.Live` and `Upload.Live` |
-| `WIKI_USER_AGENT` | `ENV_USER_AGENT` | `DEFAULT_USER_AGENT` (`wikibot.blood/1.1.0 (https://github.com/ItsNyoty/wikibot.blood)`) | `User-Agent` header |
+| `WIKI_USER_AGENT` | `ENV_USER_AGENT` | `DEFAULT_USER_AGENT` (`wikibot.blood/1.1.1 (https://github.com/ItsNyoty/wikibot.blood)`) | `User-Agent` header |
 | `WIKI_ACCESS_TOKEN` | `ENV_ACCESS_TOKEN` | unset | OAuth 2.0 Bearer token; sent only when no complete OAuth 1.0a set is configured (and by `Upload.Live`, which is Bearer-only) |
 | `WIKI_OAUTH1_CONSUMER_KEY` | `ENV_OAUTH1_CONSUMER_KEY` | unset | OAuth 1.0a consumer key; all four `WIKI_OAUTH1_*` must be non-empty or none |
 | `WIKI_OAUTH1_CONSUMER_SECRET` | `ENV_OAUTH1_CONSUMER_SECRET` | unset | OAuth 1.0a consumer secret |
@@ -1165,7 +1165,7 @@ Partial `WIKI_OAUTH1_*` configuration (some but not all four non-empty) sets `oa
 
 ## v1.1: single-error model
 
-Version **1.1.0** makes `WikiError` the only failure type of the library (a breaking change for callers that matched `std.json.Bad`):
+Version **1.1.1** (the single-error model shipped in **1.1.0**; **1.1.1** is a documentation/cleanup patch with the same API) makes `WikiError` the only failure type of the library's API helpers (a breaking change for callers that matched `std.json.Bad`; `new_cookie_jar()` still fails with `std.sys.IoError`):
 
 - `decode_body` maps malformed or shape-mismatched JSON (`std.json.Bad`) to `WikiError.JsonError { message }`.
 - Every API helper now declares `fails { WikiError }` instead of `fails { WikiError, std.json.Bad }`.
@@ -1292,7 +1292,7 @@ service Sparql default Sparql.Live {
 - `sparql_select(query) -> Vec<Map<str, str>>` declares `needs { Sparql } fails { WikiError }`: it calls `Sparql.query(query)` and decodes the body with `sparql_bindings`.
 - `sparql_bindings(json) -> Vec<Map<str, str>>` declares `fails { WikiError }`. Each row maps variable names to that binding's `value` string; a binding without a string `value` maps to `""`. A response with no `results` or no `bindings` yields an empty `Vec`; malformed JSON fails `WikiError.JsonError`.
 - `wikibot.blood.SparqlResponse` (`results: Option<SparqlResults>`) and `wikibot.blood.SparqlResults` (`bindings: Option<Vec<Map<str, std.json.Value>>>`) are the public decode structs (`@derive(std.Json)`).
-- `layer Sparql.Live(move endpoint: str): Sparql needs { http.Client } fails { WikiError }` sends `GET ${endpoint}?query=<percent-encoded>&format=json` with `Accept: application/sparql-results+json` and `User-Agent: DEFAULT_USER_AGENT` (`wikibot.blood/1.1.0 (https://github.com/ItsNyoty/wikibot.blood)`). Non-2xx responses fail `WikiError.HttpError { status, body }`; request/transport errors fail `HttpError`; invalid headers fail `ApiError { code: "bad-header", .. }`.
+- `layer Sparql.Live(move endpoint: str): Sparql needs { http.Client } fails { WikiError }` sends `GET ${endpoint}?query=<percent-encoded>&format=json` with `Accept: application/sparql-results+json` and `User-Agent: DEFAULT_USER_AGENT` (`wikibot.blood/1.1.1 (https://github.com/ItsNyoty/wikibot.blood)`). Non-2xx responses fail `WikiError.HttpError { status, body }`; request/transport errors fail `HttpError`; invalid headers fail `ApiError { code: "bad-header", .. }`.
 - `layer Sparql.Fake` fails `WikiError.ApiError { code: "no-fixture", info: "no SPARQL fixture for $query" }`; in tests define your own `layer ... : Sparql` returning canned JSON (see `wikibot/sparql_tests.blood`).
 
 `Sparql.Live` needs `http.Client`, so provide the same live HTTP/TLS stack as the quick start: `http.ClientFetch(http.ClientFetchConfig.default())`, `http.DnsLookup`, `std.sys.Host`, `tls.awslc.Live` and `tls.awslc.Sys`:

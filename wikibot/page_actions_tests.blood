@@ -163,7 +163,7 @@ layer Wiki.PageActionMoveCheckFake: Wiki {
     }
 }
 
-/// Maps a `WikiError` or JSON decode failure to a short tag for assertions.
+/// Maps a `WikiError` (including `WikiError.JsonError`) to a short tag for assertions.
 fn pageaction_error_code(e: WikiError) -> str {
     match e {
         WikiError.ApiError { code, .. } => code.clone(),

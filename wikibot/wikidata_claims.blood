@@ -564,9 +564,10 @@ pub fn wd_remove_reference(claim_id: str, reference_hash: str, summary: str) -> 
 /// `wbgetclaims&claim=<claim_id>`, its `rank` field is replaced while all
 /// other fields (mainsnak, qualifiers, references) are preserved, and the
 /// resulting claim JSON is POSTed as `claim`. Fails with
-/// `ApiError { code: "no-claim" }` when the claim is not found and
+/// `ApiError { code: "no-claim" }` when the claim is not found,
 /// `ApiError { code: "set-rank-failed" }` when the response has no truthy
-/// `success`. `summary` is sent only when non-empty.
+/// `success`, and `WikiError.JsonError` for malformed claim JSON. `summary` is
+/// sent only when non-empty.
 pub fn wd_set_claim_rank(claim_id: str, rank: str, summary: str) -> bool needs { Wiki } fails { WikiError } {
     if rank != "preferred" && rank != "normal" && rank != "deprecated" {
         fail WikiError.ApiError {

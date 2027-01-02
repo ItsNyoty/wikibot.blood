@@ -61,7 +61,8 @@ pub struct SparqlResults {
 
 /// Decodes SPARQL JSON results into one `Map<str, str>` per row, mapping each
 /// variable name to its binding's `value` string. Bindings without a string
-/// `value` map to `""`.
+/// `value` map to `""`. Malformed or shape-mismatched JSON fails
+/// `WikiError.JsonError`.
 pub fn sparql_bindings(json: str) -> Vec<Map<str, str>> fails { WikiError } {
     let parsed: SparqlResponse = try {
         std.json.decode<SparqlResponse>(json) ?

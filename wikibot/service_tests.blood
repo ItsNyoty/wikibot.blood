@@ -3,7 +3,7 @@ namespace wikibot.blood
 // Tests for service.blood: the default `Wiki.Fake` fixtures that back the v0.4
 // helpers (user_info, generic tokens, login/edit tokens) without a network.
 
-/// Maps a `WikiError` or JSON decode failure to a short tag for assertions.
+/// Maps a `WikiError` (including `WikiError.JsonError`) to a short tag for assertions.
 fn service_error_label(e: WikiError) -> str {
     match e {
         WikiError.InvalidToken => "invalidtoken",
